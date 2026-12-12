@@ -179,7 +179,7 @@
         *, *::before, *::after { animation: none !important; transition: none !important; }
       }
 
-      /* Meal colours (foil colours): these stay the same */
+      /* Meal category colours */
       .pasta   { background: #1e5bd8; color: white; border-color: #1e5bd8; }
       .fish    { background: #d32f2f; color: white; border-color: #d32f2f; }
       .chicken { background: #e0b100; color: #000;  border-color: #e0b100; }
@@ -364,13 +364,12 @@ Meat: ...</pre>
 
       // Special meal codes ("" means none)
       // Special meal (SSR) codes: standard industry codes, with a short name.
-      // LFML and LSML are not here: they were merged into DBML.
       const CODES = [
         ["", "None"],
         ["AVML", "Asian vegetarian"],
         ["BLML", "Bland"],
         ["CHML", "Child"],
-        ["DBML", "Diabetic / balanced"],
+        ["DBML", "Diabetic"],
         ["GFML", "Gluten-free"],
         ["HNML", "Hindu"],
         ["KSML", "Kosher"],
@@ -381,7 +380,7 @@ Meat: ...</pre>
         ["SPML", "Special (other)"],
         ["VGML", "Vegan"],
         ["VLML", "Vegetarian"],
-        ["VOML", "Oriental vegetarian (vegan)"],
+        ["VOML", "Oriental vegetarian"],
       ];
 
       // Helper: make a list of numbers from "from" to "to", skipping some
@@ -843,8 +842,8 @@ Meat: ...</pre>
 
       // Words we understand in a menu file (English and French)
       const SERVICE_WORDS = {
-        breakfast: ["breakfast", "petit", "déjeuner", "dejeuner"],   // at VIA, "déjeuner" = breakfast
-        lunch: ["lunch", "midi", "dîner", "diner"],   // at VIA, "dîner" = lunch
+        breakfast: ["breakfast", "petit", "déjeuner", "dejeuner"],   // in Québec French, "déjeuner" = breakfast
+        lunch: ["lunch", "midi", "dîner", "diner"],   // in Québec French, "dîner" = lunch
         dinner: ["dinner", "souper"],
       };
       const MEAL_WORDS = {
@@ -861,7 +860,7 @@ Meat: ...</pre>
       }
 
       // Read all the text in a PDF file, line by line, using pdf.js.
-      // Returns { text: all lines, leftText: only the left column (English on VIA menus) }
+      // Returns { text: all lines, leftText: only the left column (often English on bilingual menus) }
       async function readPdfText(file) {
         const data = new Uint8Array(await file.arrayBuffer());
         const pdf = await pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
@@ -910,8 +909,8 @@ Meat: ...</pre>
         return hit ? hit[0] : null;
       }
 
-      // Read a VIA-style menu: sections "LUNCH" / "DINNER", dishes separated
-      // by "- - Or - -", and no category names. We guess each category.
+      // Read a menu with sections ("LUNCH", "DINNER") and dishes separated
+      // by an "or" line, without category names. We guess each category.
       function parseSectionMenu(text, fileName) {
         const menu = { id: "m" + Date.now(), name: fileName.replace(/\.[^.]+$/, "").replace(/_/g, " "), breakfast: {}, lunch: {}, dinner: {} };
         const dishes = { breakfast: [], lunch: [], dinner: [] };
@@ -931,7 +930,7 @@ Meat: ...</pre>
             return;
           }
           if (!section) return;
-          if (/^-[\s-]*or[\s-]*-$/i.test(line.trim())) {   // "- - Or - -"
+          if (/^-[\s-]*or[\s-]*-$/i.test(line.trim())) {   // a line that only says "or"
             finishDish();
             return;
           }
@@ -1053,7 +1052,7 @@ Meat: ...</pre>
           if (isPdf) {
             document.getElementById("pdf-text").textContent = text.text;
             document.getElementById("pdf-text-box").classList.remove("hidden");
-            // First try the VIA layout, then the simple "Fish: ..." format
+            // First try the sections layout, then the simple "Fish: ..." format
             let fromPdf = parseSectionMenu(text.leftText, file.name);
             if (fromPdf.length === 0) fromPdf = parseMenuText(text.text, file.name);
             added = added.concat(fromPdf);
@@ -1110,7 +1109,11 @@ Meat: ...</pre>
         option.textContent = code && name ? code + " – " + name : (code || name);
         codePicker.appendChild(option);
       });
-      codePicker.addEventListener("change", () => setChoice("code", codePicker.value));
+      // Picking a special meal saves it and closes the panel right away
+      codePicker.addEventListener("change", () => {
+        setChoice("code", codePicker.value);
+        closePanel();
+      });
 
       // Before / after Kingston: one tap sets it, tapping the same one again removes it
       function showTiming(timing) {
