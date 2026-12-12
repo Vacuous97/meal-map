@@ -242,7 +242,9 @@
       }
       .boards { margin: 10px 0; }
       .boards #boards-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
-      .boards button.active { background: #0d47a1; color: white; border-color: #0d47a1; }
+      .boards-picker { width: 100%; }
+      .boards-picker.active { background: #0d47a1; color: white; border-color: #0d47a1; font-weight: 700; }
+      .route-label select { width: 100%; margin: 4px 0 12px; }
       .heat-chip { background: var(--black); color: var(--yellow); border: none; cursor: pointer; }
       .heat-line { display: block; margin-bottom: 5px; font-size: 0.95rem; padding: 8px 10px; }
       .toast {
@@ -441,7 +443,11 @@
 
     <!-- Stock panel: how many meals of each kind were loaded for this car -->
     <div class="panel hidden" id="stock-panel">
-      <h2>Stock</h2>
+      <h2>Trip & stock</h2>
+      <label class="route-label">
+        Route:
+        <select id="route-picker"></select>
+      </label>
       <p class="hint">Count the meals loaded for this car and enter them here.</p>
       <div id="stock-rows"></div>
       <p class="hint" id="stock-summary"></p>
@@ -532,14 +538,29 @@ Meat: ...</pre>
       ];
 
       // Special meal codes ("" means none)
-      // Stations where passengers can board during the trip (short code shown on the seat)
-      const STATIONS = [
-        ["Kingston", "KGN"],
-        ["Belleville", "BEL"],
-        ["Cobourg", "COB"],
-        ["Oshawa", "OSH"],
+      // Corridor stations, in order along each route, with a short code for the seat tag
+      const ROUTES = [
+        { id: "qc-mtl-ott", name: "Québec – Montréal – Ottawa", stations: [
+          ["Québec City", "QBC"], ["Sainte-Foy", "STF"], ["Charny", "CHY"], ["Drummondville", "DRM"],
+          ["Saint-Hyacinthe", "SHY"], ["Saint-Lambert", "SLB"], ["Montréal", "MTL"], ["Dorval", "DRV"],
+          ["Coteau", "COT"], ["Alexandria", "ALX"], ["Casselman", "CSM"], ["Ottawa", "OTT"] ] },
+        { id: "ott-mtl-tor", name: "Ottawa / Montréal – Kingston – Toronto", stations: [
+          ["Montréal", "MTL"], ["Dorval", "DRV"], ["Ottawa", "OTT"], ["Fallowfield", "FFD"],
+          ["Smiths Falls", "SMF"], ["Cornwall", "CWL"], ["Brockville", "BKV"], ["Gananoque", "GAN"],
+          ["Kingston", "KGN"], ["Napanee", "NPN"], ["Belleville", "BEL"], ["Trenton Junction", "TRJ"],
+          ["Cobourg", "COB"], ["Port Hope", "PHO"], ["Oshawa", "OSH"], ["Guildwood", "GWD"],
+          ["Toronto", "TOR"] ] },
+        { id: "tor-swo", name: "Toronto – Southwestern Ontario & Niagara", stations: [
+          ["Toronto", "TOR"], ["Oakville", "OAK"], ["Aldershot", "ALD"], ["Grimsby", "GMS"],
+          ["St. Catharines", "STC"], ["Niagara Falls", "NFS"], ["Brampton", "BRP"], ["Georgetown", "GEO"],
+          ["Guelph", "GLP"], ["Kitchener", "KIT"], ["Stratford", "STR"], ["St. Marys", "SMY"],
+          ["Brantford", "BFD"], ["Woodstock", "WDS"], ["Ingersoll", "ING"], ["London", "LDN"],
+          ["Glencoe", "GLN"], ["Chatham", "CHM"], ["Windsor", "WDR"], ["Strathroy", "STY"],
+          ["Wyoming", "WYO"], ["Sarnia", "SAR"] ] },
       ];
-      const stationCode = name => (STATIONS.find(st => st[0] === name) || [name, name.slice(0, 3)])[1];
+      let currentRoute = ROUTES[1];   // the trip's route: chosen in the Stock panel
+      const ALL_STATIONS = ROUTES.flatMap(r => r.stations);
+      const stationCode = name => (ALL_STATIONS.find(st => st[0] === name) || [name, name.slice(0, 3).toUpperCase()])[1];
 
       // A passenger who boards later and is not on the train yet
       const waitingToBoard = c => c.boards && !c.boarded && !c.served;
@@ -686,7 +707,7 @@ Meat: ...</pre>
       // Remember which car / service / mode you were on, so a refresh brings you back
       function saveSettings() {
         localStorage.setItem("mealmap-settings", JSON.stringify({
-          car: currentCar.id, service: currentService, serving: serveMode,
+          car: currentCar.id, service: currentService, serving: serveMode, route: currentRoute.id,
         }));
       }
 
@@ -1526,23 +1547,30 @@ Meat: ...</pre>
 
       // Station buttons in the seat panel: one tap sets it, tap again removes it
       function showBoards(choice) {
+        // A drop-down list with the stations of the trip's route
         const box = document.getElementById("boards-buttons");
         box.innerHTML = "";
-        STATIONS.forEach(([name]) => {
-          const b = document.createElement("button");
-          b.textContent = name;
-          b.classList.toggle("active", choice.boards === name);
-          b.addEventListener("click", () => {
-            const c = choices[openSeat] || {};
-            setChoice("boards", c.boards === name ? "" : name);
-            if (!choices[openSeat] || !choices[openSeat].boards) {
-              if (choices[openSeat]) { delete choices[openSeat].boarded; save(); }
-            }
-            showBoards(choices[openSeat] || {});
-            drawLegend();
-          });
-          box.appendChild(b);
+        const picker = document.createElement("select");
+        picker.className = "boards-picker";
+        const none = document.createElement("option");
+        none.value = "";
+        none.textContent = "On board from the start";
+        picker.appendChild(none);
+        const names = currentRoute.stations.map(st => st[0]);
+        if (choice.boards && !names.includes(choice.boards)) names.unshift(choice.boards);
+        names.forEach(name => {
+          const o = document.createElement("option");
+          o.value = name;
+          o.textContent = "🚉 " + name + " (" + stationCode(name) + ")";
+          picker.appendChild(o);
         });
+        picker.value = choice.boards || "";
+        picker.classList.toggle("active", !!choice.boards);
+        picker.addEventListener("change", () => {
+          setChoice("boards", picker.value);
+          showBoards(choices[openSeat] || {});
+        });
+        box.appendChild(picker);
         const boardedBtn = document.getElementById("toggle-boarded");
         boardedBtn.classList.toggle("hidden", !choice.boards);
         boardedBtn.textContent = choice.boarded ? "↩ Not boarded yet" : "🚉 Mark boarded";
@@ -1599,7 +1627,9 @@ Meat: ...</pre>
         if (waiting.length === 0) {
           laterBox.textContent = "Nobody boarding later. ✓";
         }
-        STATIONS.forEach(([name]) => {
+        const order = [...new Set([...currentRoute.stations, ...ALL_STATIONS].map(st => st[0]))];
+        waiting.forEach(([, c]) => { if (!order.includes(c.boards)) order.push(c.boards); });
+        order.forEach(name => {
           const here = waiting.filter(([, c]) => c.boards === name);
           if (!here.length) return;
           const h = document.createElement("h4");
@@ -1725,6 +1755,19 @@ Meat: ...</pre>
       }
 
       document.getElementById("open-stock").addEventListener("click", openStock);
+
+      // Route picker (in the Stock panel): decides which stations appear in "Boards at"
+      const routePicker = document.getElementById("route-picker");
+      ROUTES.forEach(r => {
+        const o = document.createElement("option");
+        o.value = r.id;
+        o.textContent = r.name;
+        routePicker.appendChild(o);
+      });
+      routePicker.addEventListener("change", () => {
+        currentRoute = ROUTES.find(r => r.id === routePicker.value);
+        saveSettings();
+      });
       document.getElementById("close-stock").addEventListener("click", closeStock);
 
       // Start where you left off (car, service, service mode)
@@ -1738,6 +1781,8 @@ Meat: ...</pre>
         servicePicker.value = currentService;
       }
       serveMode = !!settings.serving;
+      if (ROUTES.some(r => r.id === settings.route)) currentRoute = ROUTES.find(r => r.id === settings.route);
+      routePicker.value = currentRoute.id;
       applyServeMode();
 
       // Ask the phone to never auto-delete the saved data
