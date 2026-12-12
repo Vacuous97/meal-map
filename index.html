@@ -295,11 +295,11 @@
         .hero { padding: 8px 8px 8px; border-bottom-width: 4px; }
         h1 { font-size: 1.25rem; margin: 0 0 6px; }
         .toolbar { gap: 5px; flex-wrap: wrap; }
-        .toolbar select, .toolbar button { font-size: 0.8rem; padding: 7px 6px; white-space: nowrap; }
+        .toolbar select, .toolbar button { font-size: 0.78rem; padding: 7px 5px; white-space: nowrap; }
         .legend::-webkit-scrollbar { display: none; }
         .legend { scrollbar-width: none; }
         #car-picker { flex: 1 1 100%; }   /* car picker on its own line */
-        #service-picker { flex: 1 1 auto; }
+        #service-picker { flex: 1 1 60px; min-width: 60px; }   /* shrinks so all buttons fit on one line */
         .current-menu { font-size: 0.72rem; margin-top: 5px; }
         main { padding: 6px 6px 8px; }
         .legend { flex-wrap: nowrap; overflow-x: auto; gap: 4px; margin-bottom: 6px; }
@@ -342,6 +342,7 @@
       <button id="open-menus">📋 Menus</button>
       <button id="open-stock">📦 Stock</button>
       <button id="serve-mode">▶ Serve</button>
+      <button id="clear-car">🗑 Clear</button>
     </div>
     <div class="current-menu" id="current-menu">
     </div>
@@ -389,10 +390,7 @@
       <p class="hint">Count the meals loaded for this car and enter them here.</p>
       <div id="stock-rows"></div>
       <p class="hint" id="stock-summary"></p>
-      <h3>New trip</h3>
-      <p class="hint">Erase all seats and stock for this car and this service.</p>
       <p>
-        <button id="clear-car">Clear this car</button>
         <button id="close-stock">Done</button>
       </p>
     </div>
@@ -1394,7 +1392,7 @@ Meat: ...</pre>
       clearCarBtn.addEventListener("click", () => {
         if (clearTimer === null) {
           // First tap: ask to tap again
-          clearCarBtn.textContent = "Tap again to clear";
+          clearCarBtn.textContent = "Tap again";
           clearCarBtn.style.background = "#d73a38";
           clearTimer = setTimeout(resetClearButton, 3000);   // gives up after 3 seconds
         } else {
@@ -1413,7 +1411,7 @@ Meat: ...</pre>
       function resetClearButton() {
         clearTimeout(clearTimer);
         clearTimer = null;
-        clearCarBtn.textContent = "Clear this car";
+        clearCarBtn.textContent = "🗑 Clear";
         clearCarBtn.style.background = "";
       }
 
