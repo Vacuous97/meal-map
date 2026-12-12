@@ -212,7 +212,7 @@
       .meal-buttons button { text-align: left; border-radius: 8px; font-weight: 400; padding: 12px; }
       .meal-buttons button:hover { transform: translateX(-3px); }
       .meal-buttons button b { font-weight: 800; }
-      #close-panel, #close-menus, #close-stock { background: var(--black); color: var(--white); border-color: var(--black); }
+      #close-panel, #close-menus, #close-stock, #close-heat { background: var(--black); color: var(--white); border-color: var(--black); }
       #menu-details .chip { display: block; }
 
       /* Before / after Kingston */
@@ -229,6 +229,33 @@
         border-radius: 4px;
       }
       .timing-chip { background: var(--black); color: var(--yellow); }
+      /* Passengers boarding later */
+      .board-tag {
+        position: absolute; bottom: -7px; right: -6px;
+        background: #0d47a1; color: white;
+        font-size: 0.5rem; font-weight: 800;
+        padding: 1px 3px; border-radius: 4px;
+      }
+      .seat.later {
+        background-image: repeating-linear-gradient(45deg, transparent 0 5px, rgba(255,255,255,0.55) 5px 9px);
+        border-style: dotted;
+      }
+      .boards { margin: 10px 0; }
+      .boards #boards-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+      .boards button.active { background: #0d47a1; color: white; border-color: #0d47a1; }
+      .heat-chip { background: var(--black); color: var(--yellow); border: none; cursor: pointer; }
+      .heat-line { display: block; margin-bottom: 5px; font-size: 0.95rem; padding: 8px 10px; }
+      .toast {
+        position: fixed; left: 50%; bottom: 20px;
+        transform: translate(-50%, 150%);
+        background: var(--black); color: var(--yellow);
+        font-weight: 800; font-size: 1rem;
+        padding: 12px 18px; border-radius: 12px;
+        border: 3px solid var(--yellow);
+        transition: transform 0.3s; z-index: 10; max-width: 90vw; text-align: center;
+      }
+      .toast.show { transform: translate(-50%, 0); }
+
       /* "✓ Saved" note next to the title */
       .saved-note {
         font-size: 0.8rem; font-weight: 700; color: #7ee08a;
@@ -383,6 +410,12 @@
         <button id="timing-before">◀ Before Kingston</button>
         <button id="timing-after">After Kingston ▶</button>
       </p>
+      <!-- Optional: passenger boards later. Tap again to remove. -->
+      <div class="boards">
+        Boards at:
+        <div id="boards-buttons"></div>
+        <button id="toggle-boarded" class="hidden">🚉 Mark boarded</button>
+      </div>
       <p>
         <button id="toggle-served">✓ Mark served</button>
       </p>
@@ -391,6 +424,20 @@
         <button id="close-panel">Done</button>
       </p>
     </div>
+
+    <!-- Heat list: what to heat now, and what to keep for passengers boarding later -->
+    <div class="panel hidden" id="heat-panel">
+      <h2>🔥 Heat list</h2>
+      <h3>Heat now</h3>
+      <div id="heat-now"></div>
+      <h3>Keep for later ❄️</h3>
+      <p class="hint">Don't heat these yet. Heat them when the passenger boards.</p>
+      <div id="heat-later"></div>
+      <p><button id="close-heat">Done</button></p>
+    </div>
+
+    <!-- Short message at the bottom of the screen -->
+    <div class="toast" id="toast"></div>
 
     <!-- Stock panel: how many meals of each kind were loaded for this car -->
     <div class="panel hidden" id="stock-panel">
@@ -485,6 +532,18 @@ Meat: ...</pre>
       ];
 
       // Special meal codes ("" means none)
+      // Stations where passengers can board during the trip (short code shown on the seat)
+      const STATIONS = [
+        ["Kingston", "KGN"],
+        ["Belleville", "BEL"],
+        ["Cobourg", "COB"],
+        ["Oshawa", "OSH"],
+      ];
+      const stationCode = name => (STATIONS.find(st => st[0] === name) || [name, name.slice(0, 3)])[1];
+
+      // A passenger who boards later and is not on the train yet
+      const waitingToBoard = c => c.boards && !c.boarded && !c.served;
+
       // Special meal (SSR) codes: standard industry codes, with a short name.
       const CODES = [
         ["", "None"],
@@ -861,6 +920,13 @@ Meat: ...</pre>
         }
 
         if (choice && choice.served) btn.classList.add("served");
+        if (choice && choice.boards) {
+          const tag = document.createElement("span");
+          tag.className = "board-tag";
+          tag.textContent = (choice.boarded ? "✓" : "🚉") + stationCode(choice.boards);
+          btn.appendChild(tag);
+          if (waitingToBoard(choice)) btn.classList.add("later");
+        }
         if (choice && choice.walkin) btn.classList.add("walkin");
 
         btn.addEventListener("click", () => tapSeat(seat));
@@ -901,7 +967,8 @@ Meat: ...</pre>
               if (st.free < 0) small.textContent = (-st.free) + " short!";
             } else {
               big.textContent = st.free;
-              small.textContent = st.left + " left · " + st.reserved + " pre";
+              const later = Object.values(choices).filter(c => c.meal === meal.id && waitingToBoard(c)).length;
+              small.textContent = st.left + " left · " + st.reserved + " pre" + (later ? " (" + later + " later)" : "");
               if (st.free <= 2) tile.classList.add("low");
             }
             // Flash the tile when its number just changed
@@ -923,6 +990,14 @@ Meat: ...</pre>
             legend.appendChild(chip);
           }
         });
+
+        // "Heat list" button at the start of the row
+        const heatBtn = document.createElement("button");
+        heatBtn.className = "chip heat-chip";
+        const laterCount = all.filter(waitingToBoard).length;
+        heatBtn.textContent = "🔥 Heat list" + (laterCount ? " · " + laterCount + " later" : "");
+        heatBtn.addEventListener("click", openHeat);
+        legend.prepend(heatBtn);
 
         const specials = all.filter(c => c.code).length;
         const chip = document.createElement("span");
@@ -954,9 +1029,11 @@ Meat: ...</pre>
         buildMealButtons();   // so the buttons show the current menu's dishes
         closeMenus();
         closeStock();
+        closeHeat();
         const servedBtn = document.getElementById("toggle-served");
         servedBtn.textContent = choice.served ? "↩ Not served yet" : "✓ Mark served";
         servedBtn.disabled = !choice.meal;
+        showBoards(choice);
         document.getElementById("panel").classList.remove("hidden");
         markSelected();
       }
@@ -977,7 +1054,8 @@ Meat: ...</pre>
         const choice = choices[openSeat] || {};
         choice[field] = value;
         if (!choice.meal) { delete choice.served; delete choice.walkin; }
-        if (!choice.meal && !choice.code && !choice.timing) {
+        if (!choice.boards) delete choice.boarded;
+        if (!choice.meal && !choice.code && !choice.timing && !choice.boards) {
           delete choices[openSeat];   // nothing left: remove the seat
         } else {
           choices[openSeat] = choice;
@@ -1079,6 +1157,7 @@ Meat: ...</pre>
       function openMenus() {
         closePanel();
         closeStock();
+        closeHeat();
         drawMenuPicker();
         document.getElementById("menu-msg").textContent = "";
         document.getElementById("menus-panel").classList.remove("hidden");
@@ -1443,12 +1522,111 @@ Meat: ...</pre>
         clearCarBtn.style.background = "";
       }
 
+      // ---------- PASSENGERS BOARDING LATER ----------
+
+      // Station buttons in the seat panel: one tap sets it, tap again removes it
+      function showBoards(choice) {
+        const box = document.getElementById("boards-buttons");
+        box.innerHTML = "";
+        STATIONS.forEach(([name]) => {
+          const b = document.createElement("button");
+          b.textContent = name;
+          b.classList.toggle("active", choice.boards === name);
+          b.addEventListener("click", () => {
+            const c = choices[openSeat] || {};
+            setChoice("boards", c.boards === name ? "" : name);
+            if (!choices[openSeat] || !choices[openSeat].boards) {
+              if (choices[openSeat]) { delete choices[openSeat].boarded; save(); }
+            }
+            showBoards(choices[openSeat] || {});
+            drawLegend();
+          });
+          box.appendChild(b);
+        });
+        const boardedBtn = document.getElementById("toggle-boarded");
+        boardedBtn.classList.toggle("hidden", !choice.boards);
+        boardedBtn.textContent = choice.boarded ? "↩ Not boarded yet" : "🚉 Mark boarded";
+      }
+
+      document.getElementById("toggle-boarded").addEventListener("click", () => {
+        const c = choices[openSeat];
+        if (!c) return;
+        c.boarded = !c.boarded;
+        justChanged = openSeat;
+        const seat = openSeat;
+        save();
+        drawCar();
+        closePanel();
+        if (c.boarded && c.meal) {
+          const meal = mealsFor(currentService).find(m => m.id === c.meal);
+          showToast("🔥 Heat 1 " + (meal ? meal.label : "meal") + " now for " + seat);
+        }
+      });
+
+      function showToast(text) {
+        const toast = document.getElementById("toast");
+        toast.textContent = text;
+        toast.classList.add("show");
+        setTimeout(() => toast.classList.remove("show"), 6000);
+      }
+
+      // Heat list: what goes in the oven now, and what waits for later boarders
+      function openHeat() {
+        closePanel();
+        closeMenus();
+        closeStock();
+        const meals = mealsFor(currentService);
+        const all = Object.entries(choices);
+
+        const nowBox = document.getElementById("heat-now");
+        nowBox.innerHTML = "";
+        meals.forEach(meal => {
+          const st = stockFor(meal.id);
+          const later = all.filter(([, c]) => c.meal === meal.id && waitingToBoard(c)).length;
+          const preNow = all.filter(([, c]) => c.meal === meal.id && !c.served && !c.walkin && !waitingToBoard(c)).length;
+          // With stock: heat everything still left except the late boarders' meals
+          const heatNow = st.hasStock ? Math.max(0, st.left - later) : preNow;
+          const line = document.createElement("div");
+          line.className = "chip heat-line " + meal.id;
+          line.textContent = meal.label + ": " + heatNow +
+            (st.hasStock ? "  (" + preNow + " pre + " + Math.max(0, heatNow - preNow) + " extra)" : "  (preselected)");
+          nowBox.appendChild(line);
+        });
+
+        const laterBox = document.getElementById("heat-later");
+        laterBox.innerHTML = "";
+        const waiting = all.filter(([, c]) => waitingToBoard(c));
+        if (waiting.length === 0) {
+          laterBox.textContent = "Nobody boarding later. ✓";
+        }
+        STATIONS.forEach(([name]) => {
+          const here = waiting.filter(([, c]) => c.boards === name);
+          if (!here.length) return;
+          const h = document.createElement("h4");
+          h.textContent = "🚉 " + name;
+          laterBox.appendChild(h);
+          here.forEach(([seat, c]) => {
+            const meal = meals.find(m => m.id === c.meal);
+            const line = document.createElement("div");
+            line.className = "chip heat-line " + (c.meal || "");
+            line.textContent = seat + ": " + (meal ? meal.label : "no meal chosen") + (c.code ? " · " + c.code : "");
+            laterBox.appendChild(line);
+          });
+        });
+
+        document.getElementById("heat-panel").classList.remove("hidden");
+      }
+      function closeHeat() {
+        document.getElementById("heat-panel").classList.add("hidden");
+      }
+      document.getElementById("close-heat").addEventListener("click", closeHeat);
+
       // ---------- SERVICE MODE ----------
 
       // What a tap on a seat does
       function tapSeat(seat) {
         const choice = choices[seat];
-        if (serveMode && choice && choice.meal && !choice.served) {
+        if (serveMode && choice && choice.meal && !choice.served && !waitingToBoard(choice)) {
           // Preselected and not served yet: one tap = served
           choice.served = true;
           justChanged = seat;
@@ -1487,6 +1665,7 @@ Meat: ...</pre>
       function openStock() {
         closePanel();
         closeMenus();
+        closeHeat();
         drawStockRows();
         document.getElementById("stock-panel").classList.remove("hidden");
       }
