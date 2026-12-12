@@ -1570,14 +1570,24 @@ Meat: ...</pre>
         none.value = "";
         none.textContent = "On board from the start";
         picker.appendChild(none);
-        const names = currentRoute.stations.map(st => st[0]);
-        if (choice.boards && !names.includes(choice.boards)) names.unshift(choice.boards);
-        names.forEach(name => {
-          const o = document.createElement("option");
-          o.value = name;
-          o.textContent = "🚉 " + name + " (" + stationCode(name) + ")";
-          picker.appendChild(o);
-        });
+        // This trip's stations first, in order; then every other corridor station (A to Z)
+        const addGroup = (label, names) => {
+          const g = document.createElement("optgroup");
+          g.label = label;
+          names.forEach(name => {
+            const o = document.createElement("option");
+            o.value = name;
+            o.textContent = "🚉 " + name + " (" + stationCode(name) + ")";
+            g.appendChild(o);
+          });
+          picker.appendChild(g);
+        };
+        const tripNames = currentRoute.stations.map(st => st[0]);
+        const otherNames = [...new Set(ALL_STATIONS.map(st => st[0]))]
+          .filter(n => !tripNames.includes(n)).sort((a, b) => a.localeCompare(b, "fr"));
+        if (choice.boards && !tripNames.includes(choice.boards) && !otherNames.includes(choice.boards)) otherNames.unshift(choice.boards);
+        addGroup("This trip: " + currentRoute.name, tripNames);
+        addGroup("Other stations", otherNames);
         picker.value = choice.boards || "";
         picker.classList.toggle("active", !!choice.boards);
         picker.addEventListener("change", () => {
