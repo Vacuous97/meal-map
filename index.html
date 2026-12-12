@@ -229,6 +229,14 @@
         border-radius: 4px;
       }
       .timing-chip { background: var(--black); color: var(--yellow); }
+      /* "✓ Saved" note next to the title */
+      .saved-note {
+        font-size: 0.8rem; font-weight: 700; color: #7ee08a;
+        vertical-align: middle; margin-left: 6px;
+        opacity: 0; transition: opacity 0.3s;
+      }
+      .saved-note.show { opacity: 1; }
+
       /* ---------- Stock and service ---------- */
       .seat.served { opacity: 0.35; }
       .seat.served::after {
@@ -330,7 +338,7 @@
   <body>
     <header class="hero">
     <div class="hero-inner">
-    <h1>Meal <span>Preselection</span></h1>
+    <h1>Meal <span>Preselection</span> <small class="saved-note" id="saved-note">✓ Saved</small></h1>
 
     <div class="toolbar">
       <select id="car-picker"></select>
@@ -613,6 +621,23 @@ Meat: ...</pre>
 
       function save() {
         localStorage.setItem(storageKey(), JSON.stringify(choices));
+        showSaved();
+      }
+
+      // Remember which car / service / mode you were on, so a refresh brings you back
+      function saveSettings() {
+        localStorage.setItem("mealmap-settings", JSON.stringify({
+          car: currentCar.id, service: currentService, serving: serveMode,
+        }));
+      }
+
+      // Small "✓ Saved" note that appears for a moment after each change
+      let savedTimer = null;
+      function showSaved() {
+        const note = document.getElementById("saved-note");
+        note.classList.add("show");
+        clearTimeout(savedTimer);
+        savedTimer = setTimeout(() => note.classList.remove("show"), 1200);
       }
 
       // ---------- STOCK: meals loaded on board (per car + service) ----------
@@ -627,6 +652,7 @@ Meat: ...</pre>
       }
       function saveStock() {
         localStorage.setItem("mealmap-stock-" + currentCar.id + "-" + currentService, JSON.stringify(stock));
+        showSaved();
       }
 
       // The numbers for one meal:
@@ -973,6 +999,7 @@ Meat: ...</pre>
       });
       carPicker.addEventListener("change", () => {
         currentCar = CARS.find(c => c.id === carPicker.value);
+        saveSettings();
         closePanel();
         load();
         animateRows = true;
@@ -1032,6 +1059,7 @@ Meat: ...</pre>
       servicePicker.value = currentService;
       servicePicker.addEventListener("change", () => {
         currentService = servicePicker.value;
+        saveSettings();
         closePanel();
         load();
         animateRows = true;
@@ -1433,12 +1461,16 @@ Meat: ...</pre>
 
       document.getElementById("serve-mode").addEventListener("click", () => {
         serveMode = !serveMode;
-        document.body.classList.toggle("serving", serveMode);
-        document.getElementById("serve-mode").textContent = serveMode ? "■ Stop" : "▶ Serve";
-        document.getElementById("serve-banner").classList.toggle("hidden", !serveMode);
+        saveSettings();
+        applyServeMode();
         closePanel();
         drawCar();
       });
+      function applyServeMode() {
+        document.body.classList.toggle("serving", serveMode);
+        document.getElementById("serve-mode").textContent = serveMode ? "■ Stop" : "▶ Serve";
+        document.getElementById("serve-banner").classList.toggle("hidden", !serveMode);
+      }
 
       document.getElementById("toggle-served").addEventListener("click", () => {
         const choice = choices[openSeat];
@@ -1515,6 +1547,22 @@ Meat: ...</pre>
 
       document.getElementById("open-stock").addEventListener("click", openStock);
       document.getElementById("close-stock").addEventListener("click", closeStock);
+
+      // Start where you left off (car, service, service mode)
+      const settings = JSON.parse(localStorage.getItem("mealmap-settings") || "{}");
+      if (CARS.some(c => c.id === settings.car)) {
+        currentCar = CARS.find(c => c.id === settings.car);
+        carPicker.value = currentCar.id;
+      }
+      if (SERVICES.some(sv => sv.id === settings.service)) {
+        currentService = settings.service;
+        servicePicker.value = currentService;
+      }
+      serveMode = !!settings.serving;
+      applyServeMode();
+
+      // Ask the phone to never auto-delete the saved data
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 
       load();
       drawCar();
