@@ -1,0 +1,2 @@
+# Never put real menus or VIA documents in Git
+*.pdf

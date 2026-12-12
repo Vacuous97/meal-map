@@ -1,0 +1,23 @@
+Menu: Test week A (made up)
+Lunch
+Pasta: Spinach and ricotta cannelloni
+Fish: Herb crusted cod
+Chicken: Lemon thyme chicken
+Meat: Pork tenderloin, apple glaze
+Dinner
+Pasta: Wild mushroom linguine
+Fish: Cedar plank salmon
+Chicken: Chicken supreme, tarragon sauce
+Meat: Beef tenderloin, red wine sauce
+
+Menu: Test week B (made up)
+Midi
+Pâtes: Penne primavera
+Poisson: Truite à l'érable
+Poulet: Poulet au citron
+Viande: Bœuf braisé
+Souper
+Pâtes: Lasagne aux légumes
+Poisson: Saumon grillé
+Poulet: Poulet rôti aux herbes
+Viande: Côte de bœuf
