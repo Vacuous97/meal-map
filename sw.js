@@ -1,6 +1,6 @@
 // Service worker: saves the app's files on the phone so it opens with no internet.
 // Change the version number each time the app is updated, so phones get the new files.
-const CACHE = "meal-map-v1";
+const CACHE = "meal-map-v2";
 const FILES = [
   "./",
   "./index.html",
@@ -30,7 +30,8 @@ self.addEventListener("activate", event => {
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
   event.respondWith(
-    fetch(event.request)
+    // "no-cache" = always ask GitHub if there's a newer version (no stale copies)
+    fetch(event.request, { cache: "no-cache" })
       .then(response => {
         const copy = response.clone();
         caches.open(CACHE).then(cache => cache.put(event.request, copy));

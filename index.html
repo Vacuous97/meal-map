@@ -112,12 +112,12 @@
       .seat {
         position: relative;
         flex: 1 1 0;                       /* seats share the width: bigger screen = bigger seats */
-        height: clamp(46px, 11vw, 64px);
+        height: var(--seat-h, 52px);        /* set by fitCar() so the whole car fits the screen */
         border-radius: 10px;
         border: 2px solid var(--black);
         background: var(--white);
         color: var(--black);
-        font-size: clamp(0.8rem, 3.2vw, 1rem);
+        font-size: clamp(0.62rem, calc(var(--seat-h, 52px) * 0.36), 1rem);
         font-weight: 800;
         padding: 0;
         transition: transform 0.15s, box-shadow 0.15s, background-color 0.25s;
@@ -229,6 +229,33 @@
         border-radius: 4px;
       }
       .timing-chip { background: var(--black); color: var(--yellow); }
+      /* ---------- Phones: compact header so the whole car fits on screen ---------- */
+      @media (max-width: 600px) {
+        .hero { padding: 8px 8px 8px; border-bottom-width: 4px; }
+        h1 { font-size: 1.25rem; margin: 0 0 6px; }
+        .toolbar { gap: 5px; flex-wrap: wrap; }
+        .toolbar select, .toolbar button { font-size: 0.8rem; padding: 7px 6px; white-space: nowrap; }
+        .legend::-webkit-scrollbar { display: none; }
+        .legend { scrollbar-width: none; }
+        #car-picker { flex: 1 1 100%; }   /* car picker on its own line */
+        #service-picker { flex: 1 1 auto; }
+        .current-menu { font-size: 0.72rem; margin-top: 5px; }
+        main { padding: 6px 6px 8px; }
+        .legend { flex-wrap: nowrap; overflow-x: auto; gap: 4px; margin-bottom: 6px; }
+        .chip { font-size: 0.68rem; padding: 3px 6px; white-space: nowrap; }
+        .car { padding: 8px 6px 6px; border-radius: 12px; box-shadow: 0 3px 0 var(--black); }
+        .row { gap: 4px; margin-bottom: 4px; }
+        .row-number { flex-basis: 16px; font-size: 0.6rem; }
+        .seat { border-radius: 6px; border-width: 1.5px; }
+        .seat.four { outline-offset: 1px; outline-width: 1.5px; }
+        .divider { margin: 0 0 4px; }
+        .strip { height: 9px; }
+        .strip.table, .strip.facing { font-size: 0.5rem; line-height: 9px; }
+        .strip.facing { line-height: 6px; }
+        .galley { padding: 5px; margin-top: 6px; font-size: 0.85rem; }
+        .badge { font-size: 0.5rem; padding: 0 3px; top: -6px; right: -5px; }
+        .timing-tag { font-size: 0.45rem; bottom: -5px; left: -4px; }
+      }
       .hidden { display: none; }
     </style>
   </head>
@@ -520,6 +547,25 @@ Meat: ...</pre>
 
       // ---------- 3. DRAW the car on the page ----------
 
+      // Make the seats exactly tall enough for the whole car to fit on the screen,
+      // so you never have to scroll on a phone. Seats stay between 16 and 64 pixels tall.
+      function fitCar() {
+        const carBox = document.getElementById("car");
+        const rowCount = currentCar.layout.length;
+                // 1. Try the biggest size and measure how tall the car is
+        carBox.style.setProperty("--seat-h", "64px");
+        const top = carBox.getBoundingClientRect().top + window.scrollY;
+        const available = window.innerHeight - top - 10;
+        const tooTall = carBox.offsetHeight - available;
+        // 2. Shrink each row by its share of the extra height
+        let h = 64 - Math.max(0, tooTall) / rowCount;
+        // On a computer, keep seats comfortable (scrolling is fine there)
+        const minimum = window.innerWidth > 600 ? 44 : 16;
+        h = Math.max(minimum, Math.min(64, h));
+        carBox.style.setProperty("--seat-h", h + "px");
+      }
+      window.addEventListener("resize", fitCar);
+
       // Animation helpers
       let animateRows = true;     // rows slide in when the car or service changes
       let justChanged = null;     // the seat that just got a meal: it "pops"
@@ -558,6 +604,7 @@ Meat: ...</pre>
         animateRows = false;
         justChanged = null;
         drawLegend();
+        fitCar();
       }
 
       // Is row "n" part of a 4-seater on this side? (table just before or after it)
