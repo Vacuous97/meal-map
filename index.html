@@ -539,26 +539,40 @@ Meat: ...</pre>
 
       // Special meal codes ("" means none)
       // Corridor stations, in order along each route, with a short code for the seat tag
-      const ROUTES = [
-        { id: "qc-mtl-ott", name: "Québec – Montréal – Ottawa", stations: [
-          ["Québec City", "QBC"], ["Sainte-Foy", "STF"], ["Charny", "CHY"], ["Drummondville", "DRM"],
-          ["Saint-Hyacinthe", "SHY"], ["Saint-Lambert", "SLB"], ["Montréal", "MTL"], ["Dorval", "DRV"],
-          ["Coteau", "COT"], ["Alexandria", "ALX"], ["Casselman", "CSM"], ["Ottawa", "OTT"] ] },
-        { id: "ott-mtl-tor", name: "Ottawa / Montréal – Kingston – Toronto", stations: [
-          ["Montréal", "MTL"], ["Dorval", "DRV"], ["Ottawa", "OTT"], ["Fallowfield", "FFD"],
-          ["Smiths Falls", "SMF"], ["Cornwall", "CWL"], ["Brockville", "BKV"], ["Gananoque", "GAN"],
-          ["Kingston", "KGN"], ["Napanee", "NPN"], ["Belleville", "BEL"], ["Trenton Junction", "TRJ"],
-          ["Cobourg", "COB"], ["Port Hope", "PHO"], ["Oshawa", "OSH"], ["Guildwood", "GWD"],
-          ["Toronto", "TOR"] ] },
-        { id: "tor-swo", name: "Toronto – Southwestern Ontario & Niagara", stations: [
-          ["Toronto", "TOR"], ["Oakville", "OAK"], ["Aldershot", "ALD"], ["Grimsby", "GMS"],
-          ["St. Catharines", "STC"], ["Niagara Falls", "NFS"], ["Brampton", "BRP"], ["Georgetown", "GEO"],
+      // Corridor lines (from the corridor map), station order from the first end to the last
+      const LINES = [
+        ["Ottawa", "Québec City", [
+          ["Ottawa", "OTT"], ["Casselman", "CSM"], ["Alexandria", "ALX"], ["Coteau", "COT"],
+          ["Dorval", "DRV"], ["Montréal", "MTL"], ["Saint-Lambert", "SLB"], ["Saint-Hyacinthe", "SHY"],
+          ["Drummondville", "DRM"], ["Charny", "CHY"], ["Sainte-Foy", "STF"], ["Québec City", "QBC"] ]],
+        ["Toronto", "Montréal", [
+          ["Toronto", "TOR"], ["Guildwood", "GWD"], ["Oshawa", "OSH"], ["Port Hope", "PHO"],
+          ["Cobourg", "COB"], ["Trenton Junction", "TRJ"], ["Belleville", "BEL"], ["Napanee", "NPN"],
+          ["Kingston", "KGN"], ["Gananoque", "GAN"], ["Brockville", "BKV"], ["Cornwall", "CWL"],
+          ["Dorval", "DRV"], ["Montréal", "MTL"] ]],
+        ["Toronto", "Ottawa", [
+          ["Toronto", "TOR"], ["Guildwood", "GWD"], ["Oshawa", "OSH"], ["Port Hope", "PHO"],
+          ["Cobourg", "COB"], ["Trenton Junction", "TRJ"], ["Belleville", "BEL"], ["Napanee", "NPN"],
+          ["Kingston", "KGN"], ["Gananoque", "GAN"], ["Brockville", "BKV"], ["Smiths Falls", "SMF"],
+          ["Fallowfield", "FFD"], ["Ottawa", "OTT"] ]],
+        ["Toronto", "Windsor", [
+          ["Toronto", "TOR"], ["Oakville", "OAK"], ["Aldershot", "ALD"], ["Brantford", "BFD"],
+          ["Woodstock", "WDS"], ["Ingersoll", "ING"], ["London", "LDN"], ["Glencoe", "GLN"],
+          ["Chatham", "CHM"], ["Windsor", "WDR"] ]],
+        ["Toronto", "Sarnia", [
+          ["Toronto", "TOR"], ["Malton", "MAL"], ["Brampton", "BRP"], ["Georgetown", "GEO"],
           ["Guelph", "GLP"], ["Kitchener", "KIT"], ["Stratford", "STR"], ["St. Marys", "SMY"],
-          ["Brantford", "BFD"], ["Woodstock", "WDS"], ["Ingersoll", "ING"], ["London", "LDN"],
-          ["Glencoe", "GLN"], ["Chatham", "CHM"], ["Windsor", "WDR"], ["Strathroy", "STY"],
-          ["Wyoming", "WYO"], ["Sarnia", "SAR"] ] },
+          ["London", "LDN"], ["Strathroy", "STY"], ["Wyoming", "WYO"], ["Sarnia", "SAR"] ]],
+        ["Toronto", "Niagara Falls", [
+          ["Toronto", "TOR"], ["Oakville", "OAK"], ["Aldershot", "ALD"], ["Grimsby", "GMS"],
+          ["St. Catharines", "STC"], ["Niagara Falls", "NFS"] ]],
       ];
-      let currentRoute = ROUTES[1];   // the trip's route: chosen in the Stock panel
+      // Each line in both directions, so stations show in the order the train reaches them
+      const ROUTES = LINES.flatMap(([a, b, stations]) => [
+        { id: a + ">" + b, name: a + " → " + b, stations },
+        { id: b + ">" + a, name: b + " → " + a, stations: [...stations].reverse() },
+      ]);
+      let currentRoute = ROUTES[2];   // the trip: chosen in the Stock panel (default Toronto → Montréal)
       const ALL_STATIONS = ROUTES.flatMap(r => r.stations);
       const stationCode = name => (ALL_STATIONS.find(st => st[0] === name) || [name, name.slice(0, 3).toUpperCase()])[1];
 

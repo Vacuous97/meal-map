@@ -1,6 +1,6 @@
 // Service worker: saves the app's files on the phone so it opens with no internet.
 // Change the version number each time the app is updated, so phones get the new files.
-const CACHE = "meal-map-v8";
+const CACHE = "meal-map-v9";
 const FILES = [
   "./",
   "./index.html",
