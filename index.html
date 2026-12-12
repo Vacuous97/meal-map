@@ -212,7 +212,7 @@
       .meal-buttons button { text-align: left; border-radius: 8px; font-weight: 400; padding: 12px; }
       .meal-buttons button:hover { transform: translateX(-3px); }
       .meal-buttons button b { font-weight: 800; }
-      #close-panel, #close-menus { background: var(--black); color: var(--white); border-color: var(--black); }
+      #close-panel, #close-menus, #close-stock { background: var(--black); color: var(--white); border-color: var(--black); }
       #menu-details .chip { display: block; }
 
       /* Before / after Kingston */
@@ -229,6 +229,46 @@
         border-radius: 4px;
       }
       .timing-chip { background: var(--black); color: var(--yellow); }
+      /* ---------- Stock and service ---------- */
+      .seat.served { opacity: 0.35; }
+      .seat.served::after {
+        content: "✓";
+        position: absolute;
+        top: -7px; left: -6px;
+        background: #1b5e20; color: white;
+        font-size: 0.6rem; line-height: 1;
+        padding: 2px 3px; border-radius: 50%;
+      }
+      .seat.walkin { border-style: dashed; }
+      .chip.low-stock { box-shadow: 0 0 0 2px var(--yellow); }
+      .chip.empty-stock { box-shadow: 0 0 0 2px var(--red); animation: pulse 1.2s ease-in-out infinite; }
+      @keyframes pulse { 50% { opacity: 0.55; } }
+      .chip b { font-weight: 800; }
+      .free-count {
+        float: right;
+        background: rgba(0,0,0,0.75); color: white;
+        font-size: 0.75rem; font-weight: 700;
+        padding: 2px 6px; border-radius: 10px;
+      }
+      .meal-buttons button:disabled { opacity: 0.35; }
+      .panel { overflow-x: hidden; }
+      html, body { overflow-x: hidden; }   /* hidden side panels must not make the page scroll sideways */
+      .panel select, .meal-buttons button { width: 100%; box-sizing: border-box; }
+      #toggle-served:disabled { display: none; }
+      .stock-row { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+      .stock-row .chip { flex: 1; padding: 10px; font-size: 0.95rem; }
+      .stock-row button { width: 44px; font-size: 1.2rem; padding: 8px 0; }
+      .stock-row input { width: 56px; font-size: 1.1rem; padding: 8px; text-align: center;
+                         border: 1px solid #ccc; border-radius: 6px; }
+      .hint { font-size: 0.85rem; color: #555; }
+      .serve-banner {
+        background: var(--yellow); color: var(--black);
+        font-weight: 700; font-size: 0.8rem;
+        padding: 6px 10px; border-radius: 8px;
+        margin: 0 auto 8px; max-width: 560px; box-sizing: border-box;
+      }
+      body.serving #serve-mode { background: var(--red); border-color: var(--red); color: white; }
+
       /* ---------- Phones: compact header so the whole car fits on screen ---------- */
       @media (max-width: 600px) {
         .hero { padding: 8px 8px 8px; border-bottom-width: 4px; }
@@ -243,6 +283,7 @@
         main { padding: 6px 6px 8px; }
         .legend { flex-wrap: nowrap; overflow-x: auto; gap: 4px; margin-bottom: 6px; }
         .chip { font-size: 0.68rem; padding: 3px 6px; white-space: nowrap; }
+        .serve-banner { font-size: 0.68rem; padding: 4px 8px; margin-bottom: 5px; }
         .car { padding: 8px 6px 6px; border-radius: 12px; box-shadow: 0 3px 0 var(--black); }
         .row { gap: 4px; margin-bottom: 4px; }
         .row-number { flex-basis: 16px; font-size: 0.6rem; }
@@ -273,7 +314,8 @@
         <option value="dinner">Dinner</option>
       </select>
       <button id="open-menus">📋 Menus</button>
-      <button id="clear-car">Clear this car</button>
+      <button id="open-stock">📦 Stock</button>
+      <button id="serve-mode">▶ Serve</button>
     </div>
     <div class="current-menu" id="current-menu">
     </div>
@@ -282,6 +324,9 @@
 
     <main>
 
+    <div class="serve-banner hidden" id="serve-banner">
+      SERVICE MODE: tap a preselected seat to mark it served ✓. Tap an empty seat to give a meal.
+    </div>
     <div class="legend" id="legend"></div>
 
     <div class="car" id="car"></div>
@@ -303,8 +348,25 @@
         <button id="timing-after">After Kingston ▶</button>
       </p>
       <p>
+        <button id="toggle-served">✓ Mark served</button>
+      </p>
+      <p>
         <button id="clear-seat">Clear seat</button>
         <button id="close-panel">Done</button>
+      </p>
+    </div>
+
+    <!-- Stock panel: how many meals of each kind were loaded for this car -->
+    <div class="panel hidden" id="stock-panel">
+      <h2>Stock</h2>
+      <p class="hint">Count the meals loaded for this car and enter them here.</p>
+      <div id="stock-rows"></div>
+      <p class="hint" id="stock-summary"></p>
+      <h3>New trip</h3>
+      <p class="hint">Erase all seats and stock for this car and this service.</p>
+      <p>
+        <button id="clear-car">Clear this car</button>
+        <button id="close-stock">Done</button>
       </p>
     </div>
 
@@ -520,10 +582,42 @@ Meat: ...</pre>
       function load() {
         const saved = localStorage.getItem(storageKey());
         choices = saved ? JSON.parse(saved) : {};
+        loadStock();
       }
 
       function save() {
         localStorage.setItem(storageKey(), JSON.stringify(choices));
+      }
+
+      // ---------- STOCK: meals loaded on board (per car + service) ----------
+      // choices[seat] can also have:
+      //   served: true  -> the meal was handed out
+      //   walkin: true  -> no preselection, the passenger chose on board
+      let stock = {};          // example: { pasta: 8, fish: 6, chicken: 6, meat: 4 }
+      let serveMode = false;   // true while doing the service
+
+      function loadStock() {
+        stock = JSON.parse(localStorage.getItem("mealmap-stock-" + currentCar.id + "-" + currentService) || "{}");
+      }
+      function saveStock() {
+        localStorage.setItem("mealmap-stock-" + currentCar.id + "-" + currentService, JSON.stringify(stock));
+      }
+
+      // The numbers for one meal:
+      //   loaded   = what you counted at the start
+      //   served   = already handed out (preselected or not)
+      //   reserved = preselected but not served yet (keep these aside!)
+      //   left     = loaded - served
+      //   free     = left - reserved  -> what you can still offer to people with no preselection
+      function stockFor(mealId) {
+        const all = Object.values(choices).filter(c => c.meal === mealId);
+        const loaded = stock[mealId];
+        const served = all.filter(c => c.served).length;
+        const reserved = all.filter(c => !c.served && !c.walkin).length;
+        const hasStock = typeof loaded === "number";
+        const left = hasStock ? loaded - served : null;
+        const free = hasStock ? left - reserved : null;
+        return { loaded, served, reserved, left, free, hasStock };
       }
 
       // Menus are saved on the device too
@@ -712,7 +806,10 @@ Meat: ...</pre>
           btn.appendChild(tag);
         }
 
-        btn.addEventListener("click", () => openPanel(seat));
+        if (choice && choice.served) btn.classList.add("served");
+        if (choice && choice.walkin) btn.classList.add("walkin");
+
+        btn.addEventListener("click", () => tapSeat(seat));
         return btn;
       }
 
@@ -723,10 +820,22 @@ Meat: ...</pre>
         const all = Object.values(choices);
 
         mealsFor(currentService).forEach(meal => {
-          const count = all.filter(c => c.meal === meal.id).length;
+          const st = stockFor(meal.id);
           const chip = document.createElement("span");
           chip.className = "chip " + meal.id;
-          chip.textContent = meal.label + ": " + count;
+          if (st.hasStock) {
+            // With stock: show what's still free for people with no preselection
+            chip.innerHTML = "";
+            const big = document.createElement("b");
+            big.textContent = meal.label + " " + st.free + " free";
+            chip.appendChild(big);
+            chip.appendChild(document.createTextNode(" · " + st.left + " left · " + st.reserved + " pre"));
+            if (st.free <= 0) chip.classList.add("empty-stock");
+            else if (st.free <= 1) chip.classList.add("low-stock");
+          } else {
+            const count = all.filter(c => c.meal === meal.id).length;
+            chip.textContent = meal.label + ": " + count;
+          }
           legend.appendChild(chip);
         });
 
@@ -759,6 +868,10 @@ Meat: ...</pre>
         showTiming(choice.timing);
         buildMealButtons();   // so the buttons show the current menu's dishes
         closeMenus();
+        closeStock();
+        const servedBtn = document.getElementById("toggle-served");
+        servedBtn.textContent = choice.served ? "↩ Not served yet" : "✓ Mark served";
+        servedBtn.disabled = !choice.meal;
         document.getElementById("panel").classList.remove("hidden");
         markSelected();
       }
@@ -778,6 +891,7 @@ Meat: ...</pre>
       function setChoice(field, value) {
         const choice = choices[openSeat] || {};
         choice[field] = value;
+        if (!choice.meal) { delete choice.served; delete choice.walkin; }
         if (!choice.meal && !choice.code && !choice.timing) {
           delete choices[openSeat];   // nothing left: remove the seat
         } else {
@@ -819,8 +933,31 @@ Meat: ...</pre>
           btn.appendChild(document.createElement("br"));
           // If the menu has no dish for this choice, say so instead of showing nothing
           btn.appendChild(document.createTextNode(dishFor(meal.id) || "(not in this menu: upload it again)"));
+
+          // With stock entered: show how many are still free, and block it at 0 in service mode
+          const st = stockFor(meal.id);
+          const current = (choices[openSeat] || {}).meal;
+          if (st.hasStock) {
+            const info = document.createElement("span");
+            info.className = "free-count";
+            info.textContent = st.free + " free";
+            btn.appendChild(info);
+            if (serveMode && st.free <= 0 && current !== meal.id) {
+              btn.disabled = true;
+              info.textContent = "none left";
+            }
+          }
+
           btn.addEventListener("click", () => {
-            setChoice("meal", meal.id);
+            if (serveMode && !choices[openSeat]) {
+              // Service mode, empty seat: passenger chose on board, hand it out now
+              choices[openSeat] = { meal: meal.id, walkin: true, served: true };
+              justChanged = openSeat;
+              save();
+              drawCar();
+            } else {
+              setChoice("meal", meal.id);
+            }
             closePanel();
           });
           mealButtons.appendChild(btn);
@@ -850,6 +987,7 @@ Meat: ...</pre>
 
       function openMenus() {
         closePanel();
+        closeStock();
         drawMenuPicker();
         document.getElementById("menu-msg").textContent = "";
         document.getElementById("menus-panel").classList.remove("hidden");
@@ -1195,9 +1333,12 @@ Meat: ...</pre>
           clearCarBtn.style.background = "#d73a38";
           clearTimer = setTimeout(resetClearButton, 3000);   // gives up after 3 seconds
         } else {
-          // Second tap: really clear
+          // Second tap: really clear (seats and stock)
           choices = {};
+          stock = {};
           save();
+          saveStock();
+          closeStock();
           closePanel();
           animateRows = true;
           drawCar();
@@ -1210,6 +1351,107 @@ Meat: ...</pre>
         clearCarBtn.textContent = "Clear this car";
         clearCarBtn.style.background = "";
       }
+
+      // ---------- SERVICE MODE ----------
+
+      // What a tap on a seat does
+      function tapSeat(seat) {
+        const choice = choices[seat];
+        if (serveMode && choice && choice.meal && !choice.served) {
+          // Preselected and not served yet: one tap = served
+          choice.served = true;
+          justChanged = seat;
+          save();
+          drawCar();
+          return;
+        }
+        openPanel(seat);   // otherwise open the panel as usual
+      }
+
+      document.getElementById("serve-mode").addEventListener("click", () => {
+        serveMode = !serveMode;
+        document.body.classList.toggle("serving", serveMode);
+        document.getElementById("serve-mode").textContent = serveMode ? "■ Stop" : "▶ Serve";
+        document.getElementById("serve-banner").classList.toggle("hidden", !serveMode);
+        closePanel();
+        drawCar();
+      });
+
+      document.getElementById("toggle-served").addEventListener("click", () => {
+        const choice = choices[openSeat];
+        if (!choice || !choice.meal) return;
+        choice.served = !choice.served;
+        justChanged = openSeat;
+        save();
+        drawCar();
+        closePanel();
+      });
+
+      // ---------- STOCK PANEL ----------
+
+      function openStock() {
+        closePanel();
+        closeMenus();
+        drawStockRows();
+        document.getElementById("stock-panel").classList.remove("hidden");
+      }
+      function closeStock() {
+        document.getElementById("stock-panel").classList.add("hidden");
+      }
+
+      // One line per meal: [−] number [+]
+      function drawStockRows() {
+        const box = document.getElementById("stock-rows");
+        box.innerHTML = "";
+        mealsFor(currentService).forEach(meal => {
+          const row = document.createElement("div");
+          row.className = "stock-row";
+
+          const name = document.createElement("span");
+          name.className = "chip " + meal.id;
+          name.textContent = meal.label;
+
+          const minus = document.createElement("button");
+          minus.textContent = "−";
+          const input = document.createElement("input");
+          input.type = "number";
+          input.min = "0";
+          input.inputMode = "numeric";
+          input.value = typeof stock[meal.id] === "number" ? stock[meal.id] : "";
+          input.placeholder = "0";
+          const plus = document.createElement("button");
+          plus.textContent = "+";
+
+          const setValue = v => {
+            if (v === "" || isNaN(v)) delete stock[meal.id];
+            else stock[meal.id] = Math.max(0, Math.round(v));
+            input.value = typeof stock[meal.id] === "number" ? stock[meal.id] : "";
+            saveStock();
+            drawLegend();
+            showStockSummary();
+          };
+          minus.addEventListener("click", () => setValue((stock[meal.id] || 0) - 1));
+          plus.addEventListener("click", () => setValue((stock[meal.id] || 0) + 1));
+          input.addEventListener("change", () => setValue(input.value === "" ? "" : Number(input.value)));
+
+          row.append(name, minus, input, plus);
+          box.appendChild(row);
+        });
+        showStockSummary();
+      }
+
+      // Warn if there are more preselections than meals loaded
+      function showStockSummary() {
+        const problems = mealsFor(currentService)
+          .map(meal => ({ meal, st: stockFor(meal.id) }))
+          .filter(({ st }) => st.hasStock && st.free < 0)
+          .map(({ meal, st }) => meal.label + ": " + (-st.free) + " short");
+        document.getElementById("stock-summary").textContent =
+          problems.length ? "⚠️ Not enough for the preselections: " + problems.join(", ") : "";
+      }
+
+      document.getElementById("open-stock").addEventListener("click", openStock);
+      document.getElementById("close-stock").addEventListener("click", closeStock);
 
       load();
       drawCar();
