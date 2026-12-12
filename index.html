@@ -240,9 +240,30 @@
         padding: 2px 3px; border-radius: 50%;
       }
       .seat.walkin { border-style: dashed; }
-      .chip.low-stock { box-shadow: 0 0 0 2px var(--yellow); }
-      .chip.empty-stock { box-shadow: 0 0 0 2px var(--red); animation: pulse 1.2s ease-in-out infinite; }
-      @keyframes pulse { 50% { opacity: 0.55; } }
+      /* Stock tiles: big numbers = meals still free for passengers without preselection */
+      .stock-tiles {
+        display: grid; gap: 6px;
+        max-width: 560px; margin: 0 auto 8px;
+      }
+      .tile {
+        border-radius: 10px; padding: 6px 4px; text-align: center;
+        border: 2px solid var(--black);
+        transition: background-color 0.3s, color 0.3s;
+      }
+      .tile-name { font-size: 0.75rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.03em; }
+      .tile-number { font-size: 2rem; font-weight: 900; line-height: 1.05; }
+      .tile-small { font-size: 0.65rem; font-weight: 600; opacity: 0.9; }
+      .tile.low { box-shadow: 0 0 0 3px var(--yellow); }
+      .tile.out {
+        background: repeating-linear-gradient(45deg, #000 0 8px, #2a2a2a 8px 16px);
+        color: var(--white); border-color: var(--red);
+        box-shadow: 0 0 0 3px var(--red);
+      }
+      .tile.out .tile-number { color: var(--red); letter-spacing: 0.05em; }
+      .tile.bump { animation: bump 0.45s ease-out; }
+      @keyframes bump { 40% { transform: scale(1.12); } }
+      .free-count.out { background: var(--red); }
+      .meal-buttons button.is-out { text-decoration: line-through; }
       .chip b { font-weight: 800; }
       .free-count {
         float: right;
@@ -284,6 +305,11 @@
         .legend { flex-wrap: nowrap; overflow-x: auto; gap: 4px; margin-bottom: 6px; }
         .chip { font-size: 0.68rem; padding: 3px 6px; white-space: nowrap; }
         .serve-banner { font-size: 0.68rem; padding: 4px 8px; margin-bottom: 5px; }
+        .stock-tiles { gap: 4px; margin-bottom: 5px; }
+        .tile { padding: 3px 2px; border-radius: 8px; }
+        .tile-name { font-size: 0.6rem; }
+        .tile-number { font-size: 1.45rem; }
+        .tile-small { font-size: 0.52rem; }
         .car { padding: 8px 6px 6px; border-radius: 12px; box-shadow: 0 3px 0 var(--black); }
         .row { gap: 4px; margin-bottom: 4px; }
         .row-number { flex-basis: 16px; font-size: 0.6rem; }
@@ -327,6 +353,7 @@
     <div class="serve-banner hidden" id="serve-banner">
       SERVICE MODE: tap a preselected seat to mark it served ✓. Tap an empty seat to give a meal.
     </div>
+    <div class="stock-tiles" id="stock-tiles"></div>
     <div class="legend" id="legend"></div>
 
     <div class="car" id="car"></div>
@@ -583,6 +610,7 @@ Meat: ...</pre>
         const saved = localStorage.getItem(storageKey());
         choices = saved ? JSON.parse(saved) : {};
         loadStock();
+        lastFree = {};
       }
 
       function save() {
@@ -609,6 +637,8 @@ Meat: ...</pre>
       //   reserved = preselected but not served yet (keep these aside!)
       //   left     = loaded - served
       //   free     = left - reserved  -> what you can still offer to people with no preselection
+      let lastFree = {};   // remembers the last "free" numbers, to flash a tile when it changes
+
       function stockFor(mealId) {
         const all = Object.values(choices).filter(c => c.meal === mealId);
         const loaded = stock[mealId];
@@ -819,24 +849,55 @@ Meat: ...</pre>
         legend.innerHTML = "";
         const all = Object.values(choices);
 
-        mealsFor(currentService).forEach(meal => {
+        // Stock tiles: one big box per meal, only when stock was entered
+        const tiles = document.getElementById("stock-tiles");
+        tiles.innerHTML = "";
+        const meals = mealsFor(currentService);
+        const anyStock = meals.some(m => stockFor(m.id).hasStock);
+        tiles.style.gridTemplateColumns = "repeat(" + meals.length + ", 1fr)";
+        tiles.classList.toggle("hidden", !anyStock);
+
+        meals.forEach(meal => {
           const st = stockFor(meal.id);
-          const chip = document.createElement("span");
-          chip.className = "chip " + meal.id;
-          if (st.hasStock) {
-            // With stock: show what's still free for people with no preselection
-            chip.innerHTML = "";
-            const big = document.createElement("b");
-            big.textContent = meal.label + " " + st.free + " free";
-            chip.appendChild(big);
-            chip.appendChild(document.createTextNode(" · " + st.left + " left · " + st.reserved + " pre"));
-            if (st.free <= 0) chip.classList.add("empty-stock");
-            else if (st.free <= 1) chip.classList.add("low-stock");
+          if (anyStock && st.hasStock) {
+            const tile = document.createElement("div");
+            tile.className = "tile " + meal.id;
+            const name = document.createElement("div");
+            name.className = "tile-name";
+            name.textContent = meal.label;
+            const big = document.createElement("div");
+            big.className = "tile-number";
+            const small = document.createElement("div");
+            small.className = "tile-small";
+            if (st.free <= 0) {
+              // OUT: nothing left for passengers without a preselection
+              tile.classList.add("out");
+              big.textContent = "OUT";
+              small.textContent = st.left > 0 ? st.left + " kept for pre" : "none left";
+              if (st.free < 0) small.textContent = (-st.free) + " short!";
+            } else {
+              big.textContent = st.free;
+              small.textContent = st.left + " left · " + st.reserved + " pre";
+              if (st.free <= 2) tile.classList.add("low");
+            }
+            // Flash the tile when its number just changed
+            if (lastFree[meal.id] !== undefined && lastFree[meal.id] !== st.free) tile.classList.add("bump");
+            lastFree[meal.id] = st.free;
+            tile.append(name, big, small);
+            tiles.appendChild(tile);
+          } else if (anyStock) {
+            const tile = document.createElement("div");
+            tile.className = "tile " + meal.id;
+            tile.innerHTML = "<div class='tile-name'></div><div class='tile-number'>–</div><div class='tile-small'>no stock</div>";
+            tile.querySelector(".tile-name").textContent = meal.label;
+            tiles.appendChild(tile);
           } else {
-            const count = all.filter(c => c.meal === meal.id).length;
-            chip.textContent = meal.label + ": " + count;
+            // No stock entered: simple counts like before
+            const chip = document.createElement("span");
+            chip.className = "chip " + meal.id;
+            chip.textContent = meal.label + ": " + all.filter(c => c.meal === meal.id).length;
+            legend.appendChild(chip);
           }
-          legend.appendChild(chip);
         });
 
         const specials = all.filter(c => c.code).length;
@@ -942,9 +1003,13 @@ Meat: ...</pre>
             info.className = "free-count";
             info.textContent = st.free + " free";
             btn.appendChild(info);
+            if (st.free <= 0) {
+              info.textContent = "OUT";
+              info.classList.add("out");
+            }
             if (serveMode && st.free <= 0 && current !== meal.id) {
               btn.disabled = true;
-              info.textContent = "none left";
+              btn.classList.add("is-out");
             }
           }
 
