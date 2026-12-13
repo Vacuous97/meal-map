@@ -95,12 +95,12 @@
         display: inline-flex; align-items: center; gap: 6px;
       }
       .legend .chip.pasta::before, .legend .chip.fish::before, .legend .chip.chicken::before,
-      .legend .chip.meat::before, .legend .chip.hot::before, .legend .chip.continental::before, .legend .chip.cold::before {
+      .legend .chip.meat::before, .legend .chip.hot::before, .legend .chip.continental::before {
         content: ""; width: 9px; height: 9px; border-radius: 1px; background: var(--sw);
       }
       .legend .chip.pasta { --sw: #2457c5; } .legend .chip.fish { --sw: #c8322f; }
       .legend .chip.chicken { --sw: #e3b21b; } .legend .chip.meat { --sw: #a9adb3; }
-      .legend .chip.hot { --sw: #d9661a; } .legend .chip.continental { --sw: #2f7a3a; } .legend .chip.cold { --sw: #1f8a8a; }
+      .legend .chip.hot { --sw: #d9661a; } .legend .chip.continental { --sw: #2f7a3a; }
 
       /* The car: drawn like a floor plan */
       .car {
@@ -188,7 +188,6 @@
       .meat    { background: #a9adb3; color: #16140f; border-color: #a9adb3; }
       .hot         { background: #d9661a; color: white; border-color: #d9661a; }
       .continental { background: #2f7a3a; color: white; border-color: #2f7a3a; }
-      .cold    { background: #1f8a8a; color: white; border-color: #1f8a8a; }
 
       /* Side panels */
       .panel {
@@ -312,7 +311,7 @@
         transition: background-color 0.3s;
       }
       .tile.pasta { --sw: #2457c5; } .tile.fish { --sw: #c8322f; } .tile.chicken { --sw: #e3b21b; }
-      .tile.meat { --sw: #a9adb3; } .tile.hot { --sw: #d9661a; } .tile.continental { --sw: #2f7a3a; } .tile.cold { --sw: #1f8a8a; }
+      .tile.meat { --sw: #a9adb3; } .tile.hot { --sw: #d9661a; } .tile.continental { --sw: #2f7a3a; }
       .tile-name { font-family: var(--label); font-size: 0.8rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; }
       .tile-number { font-family: var(--label); font-size: 2.2rem; font-weight: 800; line-height: 1; }
       .tile-small { font-size: 0.65rem; font-weight: 600; color: var(--muted); }
@@ -571,8 +570,6 @@ Meat: ...</pre>
         { id: "fish",    label: "Fish" },
         { id: "chicken", label: "Chicken" },
         { id: "meat",    label: "Meat" },
-        // Cold snack: no heating, same dish every trip unless the menu names one
-        { id: "cold",    label: "Cold snack", fallback: "Cold plate, no heating" },
       ];
 
       // Special meal codes ("" means none)
@@ -1185,7 +1182,7 @@ Meat: ...</pre>
           btn.appendChild(title);
           btn.appendChild(document.createElement("br"));
           // If the menu has no dish for this choice, say so instead of showing nothing
-          btn.appendChild(document.createTextNode(dishFor(meal.id) || meal.fallback || "(not in this menu: upload it again)"));
+          btn.appendChild(document.createTextNode(dishFor(meal.id) || "(not in this menu: upload it again)"));
 
           // With stock entered: show how many are still free, and block it at 0 in service mode
           const st = stockFor(meal.id);
@@ -1297,7 +1294,6 @@ Meat: ...</pre>
         meat: ["meat", "viande", "beef", "boeuf", "bœuf"],
         hot: ["hot", "chaud"],
         continental: ["continental"],
-        cold: ["cold", "snack", "cold snack", "collation", "froid", "collation froide"],
       };
       function findWord(word, table) {
         word = word.trim().toLowerCase();
@@ -1720,7 +1716,7 @@ Meat: ...</pre>
 
         const nowBox = document.getElementById("heat-now");
         nowBox.innerHTML = "";
-        meals.filter(meal => meal.id !== "cold").forEach(meal => {   // cold snacks are never heated
+        meals.forEach(meal => {
           const st = stockFor(meal.id);
           const later = all.filter(([, c]) => c.meal === meal.id && waitingToBoard(c)).length;
           const preNow = all.filter(([, c]) => c.meal === meal.id && !c.served && !c.walkin && !waitingToBoard(c)).length;
