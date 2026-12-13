@@ -95,12 +95,15 @@
         display: inline-flex; align-items: center; gap: 6px;
       }
       .legend .chip.pasta::before, .legend .chip.fish::before, .legend .chip.chicken::before,
-      .legend .chip.meat::before, .legend .chip.hot::before, .legend .chip.continental::before {
+      .legend .chip.meat::before, .legend .chip.hot::before, .legend .chip.continental::before,
+      .legend .chip.cheese::before, .legend .chip.coldfish::before, .legend .chip.coldmeat::before, .legend .chip.veggie::before {
         content: ""; width: 9px; height: 9px; border-radius: 1px; background: var(--sw);
       }
       .legend .chip.pasta { --sw: #2457c5; } .legend .chip.fish { --sw: #c8322f; }
       .legend .chip.chicken { --sw: #e3b21b; } .legend .chip.meat { --sw: #a9adb3; }
       .legend .chip.hot { --sw: #d9661a; } .legend .chip.continental { --sw: #2f7a3a; }
+      .legend .chip.cheese { --sw: #d9a441; } .legend .chip.coldfish { --sw: #1f7f86; }
+      .legend .chip.coldmeat { --sw: #8a3b2e; } .legend .chip.veggie { --sw: #4f7f3a; }
 
       /* The car: drawn like a floor plan */
       .car {
@@ -188,6 +191,10 @@
       .meat    { background: #a9adb3; color: #16140f; border-color: #a9adb3; }
       .hot         { background: #d9661a; color: white; border-color: #d9661a; }
       .continental { background: #2f7a3a; color: white; border-color: #2f7a3a; }
+      .cheese   { background: #d9a441; color: #16140f; border-color: #d9a441; }
+      .coldfish { background: #1f7f86; color: white; border-color: #1f7f86; }
+      .coldmeat { background: #8a3b2e; color: white; border-color: #8a3b2e; }
+      .veggie   { background: #4f7f3a; color: white; border-color: #4f7f3a; }
 
       /* Side panels */
       .panel {
@@ -312,6 +319,7 @@
       }
       .tile.pasta { --sw: #2457c5; } .tile.fish { --sw: #c8322f; } .tile.chicken { --sw: #e3b21b; }
       .tile.meat { --sw: #a9adb3; } .tile.hot { --sw: #d9661a; } .tile.continental { --sw: #2f7a3a; }
+      .tile.cheese { --sw: #d9a441; } .tile.coldfish { --sw: #1f7f86; } .tile.coldmeat { --sw: #8a3b2e; } .tile.veggie { --sw: #4f7f3a; }
       .tile-name { font-family: var(--label); font-size: 0.8rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; }
       .tile-number { font-family: var(--label); font-size: 2.2rem; font-weight: 800; line-height: 1; }
       .tile-small { font-size: 0.65rem; font-weight: 600; color: var(--muted); }
@@ -400,6 +408,7 @@
       <select id="service-picker">
         <option value="breakfast">Breakfast</option>
         <option value="lunch">Lunch</option>
+        <option value="cold">Cold snack</option>
         <option value="dinner">Dinner</option>
       </select>
       <button id="open-menus">Menus</button>
@@ -556,13 +565,29 @@ Meat: ...</pre>
       const SERVICES = [
         { id: "breakfast", label: "Breakfast" },
         { id: "lunch",     label: "Lunch" },
+        { id: "cold",      label: "Cold snack" },
         { id: "dinner",    label: "Dinner" },
       ];
       const serviceLabel = id => SERVICES.find(sv => sv.id === id).label;
 
-      // The choices for a service: breakfast has its own list
+      // Cold snack: a separate service with cold plates (nothing to heat)
+      const COLD_MEALS = [
+        { id: "cheese",   label: "Cheese plate" },
+        { id: "coldfish", label: "Fish plate" },
+        { id: "coldmeat", label: "Meat plate" },
+        { id: "veggie",   label: "Veggie plate" },
+      ];
+
+      // The choices for a service: breakfast and cold snack have their own lists
       function mealsFor(service) {
-        return service === "breakfast" ? BREAKFAST_MEALS : MEALS;
+        if (service === "breakfast") return BREAKFAST_MEALS;
+        if (service === "cold") {
+          // Only the plates the current menu has (the menu usually has 2)
+          const dishes = currentMenu().cold || {};
+          const have = COLD_MEALS.filter(m => dishes[m.id]);
+          return have.length ? have : COLD_MEALS.slice(0, 2);
+        }
+        return MEALS;
       }
 
       const MEALS = [
@@ -723,6 +748,7 @@ Meat: ...</pre>
         id: "sample",
         name: "Sample menu (made up)",
         breakfast: { hot: "Spinach and feta omelette", continental: "Yogurt, cheese, fruit and a muffin" },
+        cold:   { cheese: "Cheese plate with crackers and grapes", coldfish: "Smoked trout plate with rye crisps" },
         lunch:  { pasta: "Tomato basil penne", fish: "Lemon herb salmon",
                   chicken: "Roasted chicken, mushroom sauce", meat: "Braised beef, red wine jus" },
         dinner: { pasta: "Mushroom ravioli", fish: "Maple glazed trout",
@@ -1286,6 +1312,7 @@ Meat: ...</pre>
         breakfast: ["breakfast", "petit", "déjeuner", "dejeuner"],   // in Québec French, "déjeuner" = breakfast
         lunch: ["lunch", "midi", "dîner", "diner"],   // in Québec French, "dîner" = lunch
         dinner: ["dinner", "souper"],
+        cold: ["cold", "snack", "collation", "froide", "froid"],
       };
       const MEAL_WORDS = {
         pasta: ["pasta", "pâtes", "pates"],
@@ -1294,6 +1321,8 @@ Meat: ...</pre>
         meat: ["meat", "viande", "beef", "boeuf", "bœuf"],
         hot: ["hot", "chaud"],
         continental: ["continental"],
+        cheese: ["cheese", "fromage", "fromages"],
+        veggie: ["veggie", "végé", "vege", "vegetarian", "végétarien"],
       };
       function findWord(word, table) {
         word = word.trim().toLowerCase();
@@ -1352,9 +1381,19 @@ Meat: ...</pre>
 
       // Read a menu with sections ("LUNCH", "DINNER") and dishes separated
       // by an "or" line, without category names. We guess each category.
+      function guessColdPlate(dish) {
+        const words = [
+          ["coldfish", ["salmon", "saumon", "fish", "poisson", "trout", "truite", "tuna", "thon", "shrimp", "crevette"]],
+          ["coldmeat", ["beef", "bœuf", "boeuf", "ham", "jambon", "turkey", "dinde", "chicken", "poulet", "prosciutto", "salami", "charcuterie", "meat", "viande"]],
+          ["cheese", ["cheese", "fromage"]],
+        ];
+        const look = text => (words.find(([, list]) => list.some(w => text.includes(w))) || [])[0];
+        const name = dish.toLowerCase().split(/[–—:]/)[0];   // "Smoked salmon plate – ..." -> "smoked salmon plate"
+        return look(name) || look(dish.toLowerCase()) || "veggie";
+      }
       function parseSectionMenu(text, fileName) {
-        const menu = { id: "m" + Date.now(), name: fileName.replace(/\.[^.]+$/, "").replace(/_/g, " "), breakfast: {}, lunch: {}, dinner: {} };
-        const dishes = { breakfast: [], lunch: [], dinner: [] };
+        const menu = { id: "m" + Date.now(), name: fileName.replace(/\.[^.]+$/, "").replace(/_/g, " "), breakfast: {}, lunch: {}, cold: {}, dinner: {} };
+        const dishes = { breakfast: [], lunch: [], cold: [], dinner: [] };
         let section = null;
         let current = "";
 
@@ -1367,10 +1406,17 @@ Meat: ...</pre>
           const word = line.trim().toLowerCase();
           if (/^(breakfast|cold snack|lunch|dinner)$/.test(word)) {
             finishDish();
-            section = (word === "cold snack") ? null : word;
+            section = (word === "cold snack") ? "cold" : word;
             return;
           }
           if (!section) return;
+          // Cold snack has no "Dessert:" label: a short line starting with a capital is the dessert
+          if (section === "cold" && current.trim() && /^[A-ZÀ-Ý]/.test(line.trim()) &&
+              line.trim().split(/\s+/).length <= 3 && !/[,–-]$/.test(current.trim())) {
+            finishDish();
+            section = null;
+            return;
+          }
           if (/^-[\s-]*or[\s-]*-$/i.test(line.trim())) {   // a line that only says "or"
             finishDish();
             return;
@@ -1389,6 +1435,11 @@ Meat: ...</pre>
         dishes.breakfast.forEach(dish => {
           const cat = /continental/i.test(dish) ? "continental" : "hot";
           if (!menu.breakfast[cat]) { menu.breakfast[cat] = dish; found++; }
+        });
+        // Cold snack: guess the kind of plate from the start of its name
+        dishes.cold.forEach(dish => {
+          const cat = guessColdPlate(dish);
+          if (!menu.cold[cat]) { menu.cold[cat] = dish; found++; }
         });
         ["lunch", "dinner"].forEach(sv => {
           const leftovers = [];
@@ -1420,7 +1471,7 @@ Meat: ...</pre>
           // "Menu: name" starts a new menu
           const menuMatch = line.match(/^menu\s*:\s*(.+)$/i);
           if (menuMatch) {
-            menu = { id: "m" + Date.now() + found.length, name: menuMatch[1].trim(), breakfast: {}, lunch: {}, dinner: {} };
+            menu = { id: "m" + Date.now() + found.length, name: menuMatch[1].trim(), breakfast: {}, lunch: {}, cold: {}, dinner: {} };
             found.push(menu);
             service = null;
             return;
@@ -1456,13 +1507,15 @@ Meat: ...</pre>
           if (!dish) return;
 
           if (!menu) {   // no "Menu:" line: use the file name
-            menu = { id: "m" + Date.now(), name: fileName.replace(/\.[^.]+$/, ""), breakfast: {}, lunch: {}, dinner: {} };
+            menu = { id: "m" + Date.now(), name: fileName.replace(/\.[^.]+$/, ""), breakfast: {}, lunch: {}, cold: {}, dinner: {} };
             found.push(menu);
           }
           // Keep the first dish found (bilingual menus list each dish twice)
           const services = service ? [service] : ["lunch", "dinner"];
           services.forEach(sv => {
-            if (!menu[sv][mealKey]) menu[sv][mealKey] = dish;
+            // In the cold snack, "Fish" and "Meat" mean the cold plates
+            const key = sv === "cold" ? ({ fish: "coldfish", meat: "coldmeat" }[mealKey] || mealKey) : mealKey;
+            if (!menu[sv][key]) menu[sv][key] = dish;
           });
         });
         return found;
@@ -1716,7 +1769,8 @@ Meat: ...</pre>
 
         const nowBox = document.getElementById("heat-now");
         nowBox.innerHTML = "";
-        meals.forEach(meal => {
+        if (currentService === "cold") nowBox.textContent = "Cold snack: nothing to heat.";
+        meals.filter(() => currentService !== "cold").forEach(meal => {
           const st = stockFor(meal.id);
           const later = all.filter(([, c]) => c.meal === meal.id && waitingToBoard(c)).length;
           const preNow = all.filter(([, c]) => c.meal === meal.id && !c.served && !c.walkin && !waitingToBoard(c)).length;
