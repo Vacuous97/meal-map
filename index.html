@@ -255,6 +255,19 @@
       .boards-picker { width: 100%; }
       .boards-picker.active { background: #1d4f91; color: white !important; border-color: #1d4f91; font-weight: 700; }
       .route-label select { width: 100%; margin: 4px 0 12px; }
+      /* Priority: passenger gets off early */
+      .prio-tag {
+        position: absolute; top: -8px; left: -5px;
+        background: var(--red); color: white;
+        font-family: var(--label); font-weight: 800; letter-spacing: 0.04em;
+        font-size: 0.62rem; padding: 1px 4px; border-radius: 2px;
+      }
+      .seat.priority { outline: 2px solid var(--red); outline-offset: 1px; }
+      .leaves-picker { width: 100%; }
+      .leaves-picker.active { background: var(--red); color: white !important; border-color: var(--red); font-weight: 700; }
+      .legend .prio-chip { background: var(--red); color: white; border-color: var(--red); }
+      .prio-line { background: var(--white); border: 1px solid var(--rule); border-left: 5px solid var(--red); }
+      .panel h3.prio-title { color: var(--red); }
       .legend .heat-chip {
         background: var(--black); color: var(--yellow); border: 1px solid var(--black); cursor: pointer;
         font-family: var(--label); font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em;
@@ -371,6 +384,7 @@
         .galley { padding: 5px; margin: 6px -6px 0; font-size: 0.8rem; }
         .badge { font-size: 0.52rem; padding: 0 3px; top: -6px; right: -4px; }
         .timing-tag, .board-tag { font-size: 0.5rem; bottom: -5px; }
+        .prio-tag { font-size: 0.52rem; padding: 0 3px; top: -6px; left: -4px; }
       }
       .hidden { display: none; }
     </style>
@@ -430,6 +444,11 @@
         <div id="boards-buttons"></div>
         <button id="toggle-boarded" class="hidden">Mark boarded</button>
       </div>
+      <!-- Optional: passenger gets off before the end. Shows a red priority sign. -->
+      <div class="boards leaves">
+        Gets off at:
+        <div id="leaves-buttons"></div>
+      </div>
       <p>
         <button id="toggle-served">Mark served</button>
       </p>
@@ -442,6 +461,10 @@
     <!-- Heat list: what to heat now, and what to keep for passengers boarding later -->
     <div class="panel hidden" id="heat-panel">
       <h2>Heat list</h2>
+      <div id="serve-first-box">
+        <h3 class="prio-title">Serve first: getting off early</h3>
+        <div id="serve-first"></div>
+      </div>
       <h3>Heat now</h3>
       <div id="heat-now"></div>
       <h3>Keep for later</h3>
@@ -975,6 +998,14 @@ Meat: ...</pre>
           if (waitingToBoard(choice)) btn.classList.add("later");
         }
         if (choice && choice.walkin) btn.classList.add("walkin");
+        // Priority sign: passenger gets off early and has not been served yet
+        if (choice && choice.leaves && !choice.served) {
+          const tag = document.createElement("span");
+          tag.className = "prio-tag";
+          tag.textContent = "!" + stationCode(choice.leaves);
+          btn.appendChild(tag);
+          btn.classList.add("priority");
+        }
 
         btn.addEventListener("click", () => tapSeat(seat));
         return btn;
@@ -1054,6 +1085,13 @@ Meat: ...</pre>
         chip.style.border = "1px solid black";
         chip.textContent = "Special: " + specials;
         legend.appendChild(chip);
+        const leavingCount = all.filter(c => c.leaves && !c.served).length;
+        if (leavingCount) {
+          const prio = document.createElement("span");
+          prio.className = "chip prio-chip";
+          prio.textContent = "! Getting off early: " + leavingCount;
+          legend.insertBefore(prio, legend.children[1] || null);
+        }
 
         // How many eat before / after Kingston
         [["before", "◀K Before Kingston"], ["after", "K▶ After Kingston"]].forEach(([when, text]) => {
@@ -1081,6 +1119,7 @@ Meat: ...</pre>
         servedBtn.textContent = choice.served ? "Undo served" : "Mark served";
         servedBtn.disabled = !choice.meal;
         showBoards(choice);
+        showLeaves(choice);
         document.getElementById("panel").classList.remove("hidden");
         markSelected();
       }
@@ -1102,7 +1141,7 @@ Meat: ...</pre>
         choice[field] = value;
         if (!choice.meal) { delete choice.served; delete choice.walkin; }
         if (!choice.boards) delete choice.boarded;
-        if (!choice.meal && !choice.code && !choice.timing && !choice.boards) {
+        if (!choice.meal && !choice.code && !choice.timing && !choice.boards && !choice.leaves) {
           delete choices[openSeat];   // nothing left: remove the seat
         } else {
           choices[openSeat] = choice;
@@ -1572,17 +1611,14 @@ Meat: ...</pre>
       // ---------- PASSENGERS BOARDING LATER ----------
 
       // Station buttons in the seat panel: one tap sets it, tap again removes it
-      function showBoards(choice) {
-        // A drop-down list with the stations of the trip's route
-        const box = document.getElementById("boards-buttons");
-        box.innerHTML = "";
+      // Drop-down list of stations: this trip's stations first, in order; then every other corridor station (A to Z)
+      function stationPicker(value, emptyLabel, onChange) {
         const picker = document.createElement("select");
         picker.className = "boards-picker";
         const none = document.createElement("option");
         none.value = "";
-        none.textContent = "On board from the start";
+        none.textContent = emptyLabel;
         picker.appendChild(none);
-        // This trip's stations first, in order; then every other corridor station (A to Z)
         const addGroup = (label, names) => {
           const g = document.createElement("optgroup");
           g.label = label;
@@ -1597,16 +1633,21 @@ Meat: ...</pre>
         const tripNames = currentRoute.stations.map(st => st[0]);
         const otherNames = [...new Set(ALL_STATIONS.map(st => st[0]))]
           .filter(n => !tripNames.includes(n)).sort((a, b) => a.localeCompare(b, "fr"));
-        if (choice.boards && !tripNames.includes(choice.boards) && !otherNames.includes(choice.boards)) otherNames.unshift(choice.boards);
+        if (value && !tripNames.includes(value) && !otherNames.includes(value)) otherNames.unshift(value);
         addGroup("This trip: " + currentRoute.name, tripNames);
         addGroup("Other stations", otherNames);
-        picker.value = choice.boards || "";
-        picker.classList.toggle("active", !!choice.boards);
-        picker.addEventListener("change", () => {
-          setChoice("boards", picker.value);
+        picker.value = value || "";
+        picker.classList.toggle("active", !!value);
+        picker.addEventListener("change", () => onChange(picker.value));
+        return picker;
+      }
+      function showBoards(choice) {
+        const box = document.getElementById("boards-buttons");
+        box.innerHTML = "";
+        box.appendChild(stationPicker(choice.boards, "On board from the start", value => {
+          setChoice("boards", value);
           showBoards(choices[openSeat] || {});
-        });
-        box.appendChild(picker);
+        }));
         const boardedBtn = document.getElementById("toggle-boarded");
         boardedBtn.classList.toggle("hidden", !choice.boards);
         boardedBtn.textContent = choice.boarded ? "Undo boarded" : "Mark boarded";
@@ -1635,12 +1676,43 @@ Meat: ...</pre>
       }
 
       // Heat list: what goes in the oven now, and what waits for later boarders
+      function showLeaves(choice) {
+        const box = document.getElementById("leaves-buttons");
+        box.innerHTML = "";
+        const picker = stationPicker(choice.leaves, "Stays to the end", value => {
+          setChoice("leaves", value);
+          showLeaves(choices[openSeat] || {});
+        });
+        picker.classList.replace("boards-picker", "leaves-picker");
+        box.appendChild(picker);
+      }
+      // Stations in the order of this trip (then any others), to sort lists by station
+      function stationOrder(extra) {
+        const order = [...new Set([...currentRoute.stations, ...ALL_STATIONS].map(st => st[0]))];
+        extra.forEach(n => { if (n && !order.includes(n)) order.push(n); });
+        return order;
+      }
       function openHeat() {
         closePanel();
         closeMenus();
         closeStock();
         const meals = mealsFor(currentService);
         const all = Object.entries(choices);
+
+        // Serve first: passengers getting off early, not served yet, by station
+        const leaving = all.filter(([, c]) => c.leaves && !c.served);
+        const firstBox = document.getElementById("serve-first");
+        firstBox.innerHTML = "";
+        document.getElementById("serve-first-box").classList.toggle("hidden", !leaving.length);
+        stationOrder(leaving.map(([, c]) => c.leaves)).forEach(name => {
+          leaving.filter(([, c]) => c.leaves === name).forEach(([seat, c]) => {
+            const meal = meals.find(m => m.id === c.meal);
+            const line = document.createElement("div");
+            line.className = "chip heat-line prio-line";
+            line.textContent = seat + ": " + (meal ? meal.label : "no meal chosen") + (c.code ? " · " + c.code : "") + "  (off at " + name + ")";
+            firstBox.appendChild(line);
+          });
+        });
 
         const nowBox = document.getElementById("heat-now");
         nowBox.innerHTML = "";
