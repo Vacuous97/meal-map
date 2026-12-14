@@ -295,6 +295,15 @@
       .boards-picker { width: 100%; }
       .boards-picker.active { background: #1d4f91; color: white !important; border-color: #1d4f91; font-weight: 700; }
       .route-label select { width: 100%; margin: 4px 0 12px; }
+      .plan-save { display: flex; gap: 6px; margin-bottom: 8px; }
+      .plan-save input { flex: 1; }
+      .plan-row { display: flex; gap: 6px; align-items: center; background: var(--white);
+                  border: 1px solid var(--rule); border-radius: 3px; padding: 6px 6px 6px 10px; margin-bottom: 6px; }
+      .plan-info { flex: 1; min-width: 0; }
+      .plan-info b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .plan-info span { font-size: 0.75rem; color: var(--muted); }
+      .plan-row button { padding: 8px 10px; white-space: nowrap; }
+      .plan-row button.armed { background: var(--red); color: white; border-color: var(--red); }
       .share-qr { background: white; padding: 10px; border: 1px solid var(--rule); border-radius: 3px; }
       .share-qr svg { width: 100%; height: auto; display: block; }
       .paste-share { width: 100%; box-sizing: border-box; font: inherit; padding: 10px; border: 1px solid var(--rule); border-radius: 3px; }
@@ -568,6 +577,13 @@
       <p class="hint">Enter the passengers in this car and the trays loaded (= the meals). Counting each option is optional. Passengers with the NOML (no meal) code are taken off "To feed".</p>
       <div id="stock-rows"></div>
       <p class="hint" id="stock-summary"></p>
+      <h3>Saved plans</h3>
+      <p class="hint">Save this car (seats, stock and counts, all services) under a name. Open it again later, or keep several.</p>
+      <div class="plan-save">
+        <input id="plan-name" class="paste-share" placeholder="Name, for example Train 64 Monday">
+        <button id="save-plan">Save</button>
+      </div>
+      <div id="plan-list"></div>
       <p>
         <button id="open-share">Share this car</button>
         <button id="close-stock">Done</button>
@@ -2197,13 +2213,35 @@ Meat: ...</pre>
         const stream = new Blob([bytes]).stream().pipeThrough(way === "in" ? new CompressionStream("deflate-raw") : new DecompressionStream("deflate-raw"));
         return new Uint8Array(await new Response(stream).arrayBuffer());
       }
-      async function makeShareCode() {
+      // Everything this phone has for the current car, all services
+      function carSnapshot() {
         const data = { v: 1, car: currentCar.id, route: currentRoute.id, s: {} };
         SERVICES.forEach(({ id }) => {
           const c = JSON.parse(localStorage.getItem("mealmap-" + currentCar.id + "-" + id) || "{}");
           const st = JSON.parse(localStorage.getItem("mealmap-stock-" + currentCar.id + "-" + id) || "{}");
           if (Object.keys(c).length || Object.keys(st).length) data.s[id] = { c, st };
         });
+        return data;
+      }
+      // Put a snapshot back: replaces that car on this phone and shows it
+      function restoreSnapshot(data) {
+        const car = CARS.find(c => c.id === data.car);
+        if (!car) return false;
+        SERVICES.forEach(({ id }) => {
+          const sv = data.s[id] || { c: {}, st: {} };
+          localStorage.setItem("mealmap-" + car.id + "-" + id, JSON.stringify(sv.c || {}));
+          localStorage.setItem("mealmap-stock-" + car.id + "-" + id, JSON.stringify(sv.st || {}));
+        });
+        currentCar = car;
+        carPicker.value = car.id;
+        if (ROUTES.some(r => r.id === data.route)) { currentRoute = ROUTES.find(r => r.id === data.route); routePicker.value = currentRoute.id; }
+        saveSettings();
+        load();
+        drawCar();
+        return true;
+      }
+      async function makeShareCode() {
+        const data = carSnapshot();
         const bytes = new TextEncoder().encode(JSON.stringify(data));
         if (window.CompressionStream) return "z" + toB64(await squeeze(bytes, "in"));
         return "j" + toB64(bytes);
@@ -2246,17 +2284,7 @@ Meat: ...</pre>
         document.getElementById("import-info").textContent =
           "Import " + car.name + " (" + seatCount(data) + " seats filled, all services)? It replaces what this phone has for that car.";
         document.getElementById("do-import").onclick = () => {
-          SERVICES.forEach(({ id }) => {
-            const sv = data.s[id] || { c: {}, st: {} };
-            localStorage.setItem("mealmap-" + car.id + "-" + id, JSON.stringify(sv.c || {}));
-            localStorage.setItem("mealmap-stock-" + car.id + "-" + id, JSON.stringify(sv.st || {}));
-          });
-          currentCar = car;
-          carPicker.value = car.id;
-          if (ROUTES.some(r => r.id === data.route)) { currentRoute = ROUTES.find(r => r.id === data.route); routePicker.value = currentRoute.id; }
-          saveSettings();
-          load();
-          drawCar();
+          restoreSnapshot(data);
           closeShare();
           showToast("Imported " + car.name + ".");
         };
@@ -2265,6 +2293,63 @@ Meat: ...</pre>
         document.getElementById("share-panel").classList.remove("hidden");
       }
       document.getElementById("open-share").addEventListener("click", openShare);
+
+      // ---------- Saved plans: several named copies of a car, kept on this phone ----------
+      let plans = JSON.parse(localStorage.getItem("mealmap-plans") || "[]");
+      const savePlans = () => localStorage.setItem("mealmap-plans", JSON.stringify(plans));
+      function drawPlans() {
+        const box = document.getElementById("plan-list");
+        box.innerHTML = "";
+        if (!plans.length) { box.innerHTML = "<p class='hint'>No saved plans yet.</p>"; return; }
+        plans.slice().sort((a, b) => b.time - a.time).forEach(plan => {
+          const row = document.createElement("div");
+          row.className = "plan-row";
+          const info = document.createElement("div");
+          info.className = "plan-info";
+          const car = CARS.find(c => c.id === plan.data.car);
+          const when = new Date(plan.time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+          info.innerHTML = "<b></b><span></span>";
+          info.querySelector("b").textContent = plan.name;
+          info.querySelector("span").textContent = (car ? car.name : "?") + " · " + seatCount(plan.data) + " seats · " + when;
+          const open = document.createElement("button");
+          open.textContent = "Open";
+          let armed = false;
+          open.addEventListener("click", () => {
+            // Two taps: opening replaces what is on the map for that car
+            if (!armed) { armed = true; open.textContent = "Replace car?"; open.classList.add("armed");
+              setTimeout(() => { armed = false; open.textContent = "Open"; open.classList.remove("armed"); }, 3000); return; }
+            restoreSnapshot(plan.data);
+            drawStockRows();
+            drawPlans();
+            showToast("Opened plan: " + plan.name);
+          });
+          const del = document.createElement("button");
+          del.textContent = "✕";
+          del.title = "Delete";
+          let delArmed = false;
+          del.addEventListener("click", () => {
+            if (!delArmed) { delArmed = true; del.textContent = "Delete?"; del.classList.add("armed");
+              setTimeout(() => { delArmed = false; del.textContent = "✕"; del.classList.remove("armed"); }, 3000); return; }
+            plans = plans.filter(p => p.id !== plan.id);
+            savePlans();
+            drawPlans();
+          });
+          row.append(info, open, del);
+          box.appendChild(row);
+        });
+      }
+      document.getElementById("save-plan").addEventListener("click", () => {
+        const input = document.getElementById("plan-name");
+        const name = input.value.trim() || (currentCar.name + " · " + currentRoute.name);
+        const same = plans.find(p => p.name === name);
+        const plan = { id: same ? same.id : "p" + Date.now() + Math.random().toString(36).slice(2, 6), name, time: Date.now(), data: carSnapshot() };
+        plans = plans.filter(p => p.id !== plan.id).concat(plan);   // same name = update it
+        savePlans();
+        input.value = "";
+        drawPlans();
+        showToast((same ? "Updated plan: " : "Saved plan: ") + name);
+      });
+      document.getElementById("open-stock").addEventListener("click", drawPlans);
       document.getElementById("close-share").addEventListener("click", closeShare);
       document.getElementById("paste-share").addEventListener("input", e => {
         const m = e.target.value.match(/#share=([A-Za-z0-9_-]+)/);
