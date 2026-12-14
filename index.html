@@ -289,6 +289,19 @@
       .boards-picker { width: 100%; }
       .boards-picker.active { background: #1d4f91; color: white !important; border-color: #1d4f91; font-weight: 700; }
       .route-label select { width: 100%; margin: 4px 0 12px; }
+      /* Passengers / to feed / meals / trays bar */
+      .count-bar { display: flex; max-width: 560px; margin: 0 auto 6px; background: var(--black); color: var(--white);
+                   border-radius: 3px; overflow: hidden; }
+      .count-cell { flex: 1; text-align: center; padding: 4px 2px; border-right: 1px solid #3a362c; }
+      .count-cell:last-child { border-right: none; }
+      .count-label { font-family: var(--label); font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;
+                     font-size: 0.65rem; color: var(--yellow); }
+      .count-value { font-family: var(--label); font-weight: 800; font-size: 1.5rem; line-height: 1; }
+      .count-small { font-size: 0.62rem; color: rgba(255,255,255,0.7); min-height: 0.8em; }
+      .count-cell.warn { background: var(--red); }
+      .count-cell.warn .count-label, .count-cell.warn .count-small { color: white; }
+      .stock-row .chip.count-name { background: var(--black); color: var(--yellow); font-family: var(--label);
+                                    text-transform: uppercase; letter-spacing: 0.06em; }
       /* Quick assign row */
       .quick { display: flex; gap: 5px; align-items: center; max-width: 560px; margin: 0 auto 8px;
                overflow-x: auto; scrollbar-width: none; }
@@ -431,6 +444,11 @@
         .badge { font-size: 0.52rem; padding: 0 3px; top: -6px; right: -4px; }
         .timing-tag, .board-tag { font-size: 0.5rem; bottom: -5px; }
         .prio-tag { font-size: 0.52rem; padding: 0 3px; top: -6px; left: -4px; }
+        .count-bar { margin-bottom: 4px; }
+        .count-cell { padding: 2px 1px; }
+        .count-label { font-size: 0.55rem; }
+        .count-value { font-size: 1.15rem; }
+        .count-small { font-size: 0.5rem; }
         .quick { margin-bottom: 5px; gap: 4px; }
         .quick-btn { padding: 4px 7px; font-size: 0.72rem; }
         .quick-label { font-size: 0.62rem; }
@@ -467,6 +485,7 @@
     <div class="serve-banner hidden" id="serve-banner">
       SERVICE MODE: tap a preselected seat to mark it served. Tap an empty seat to give a meal.
     </div>
+    <div class="count-bar hidden" id="count-bar"></div>
     <div class="stock-tiles" id="stock-tiles"></div>
     <div class="legend" id="legend"></div>
     <div class="quick" id="quick"></div>
@@ -534,7 +553,7 @@
         Route:
         <select id="route-picker"></select>
       </label>
-      <p class="hint">Count the meals loaded for this car and enter them here.</p>
+      <p class="hint">Enter the passengers in this car, the trays and the meals loaded. Passengers with the NOML (no meal) code are taken off "To feed".</p>
       <div id="stock-rows"></div>
       <p class="hint" id="stock-summary"></p>
       <p>
@@ -1087,6 +1106,7 @@ Meat: ...</pre>
         const all = Object.values(choices);
 
         // Stock tiles: one big box per meal, only when stock was entered
+        drawCountBar();
         const tiles = document.getElementById("stock-tiles");
         tiles.innerHTML = "";
         const meals = mealsFor(currentService);
@@ -1989,12 +2009,14 @@ Meat: ...</pre>
       function drawStockRows() {
         const box = document.getElementById("stock-rows");
         box.innerHTML = "";
-        mealsFor(currentService).forEach(meal => {
+        // Passengers and trays first, then one row per meal
+        const people = [{ id: "pax", label: "Passengers", plain: true }, { id: "trays", label: "Trays", plain: true }];
+        [...people, ...mealsFor(currentService)].forEach(meal => {
           const row = document.createElement("div");
           row.className = "stock-row";
 
           const name = document.createElement("span");
-          name.className = "chip " + meal.id;
+          name.className = "chip " + (meal.plain ? "count-name" : meal.id);
           name.textContent = meal.label;
 
           const minus = document.createElement("button");
@@ -2022,11 +2044,56 @@ Meat: ...</pre>
 
           row.append(name, minus, input, plus);
           box.appendChild(row);
+          if (meal.id === "trays") {
+            const h = document.createElement("h3");
+            h.textContent = "Meals loaded";
+            box.appendChild(h);
+          }
         });
         showStockSummary();
       }
 
       // Warn if there are more preselections than meals loaded
+      // Passengers, "no meal" passengers, people to feed, meals and trays: the bar above the map
+      function drawCountBar() {
+        const bar = document.getElementById("count-bar");
+        bar.innerHTML = "";
+        const hasPax = typeof stock.pax === "number";
+        const hasTrays = typeof stock.trays === "number";
+        const all = Object.values(choices);
+        const noMeal = all.filter(c => c.code === "NOML").length;
+        const meals = mealsFor(currentService).map(m => stockFor(m.id));
+        const anyMeals = meals.some(st => st.hasStock);
+        const mealsLeft = meals.reduce((n, st) => n + (st.hasStock ? st.left : 0), 0);
+        const served = all.filter(c => c.served).length;
+        bar.classList.toggle("hidden", !hasPax && !hasTrays);
+        if (!hasPax && !hasTrays) return;
+        const toFeed = hasPax ? Math.max(0, stock.pax - noMeal) : null;
+        const stillToFeed = hasPax ? Math.max(0, toFeed - served) : null;
+        const cell = (label, value, small, warn) => {
+          const c = document.createElement("div");
+          c.className = "count-cell" + (warn ? " warn" : "");
+          c.innerHTML = "<div class='count-label'></div><div class='count-value'></div><div class='count-small'></div>";
+          c.querySelector(".count-label").textContent = label;
+          c.querySelector(".count-value").textContent = value;
+          c.querySelector(".count-small").textContent = small || "";
+          bar.appendChild(c);
+        };
+        if (hasPax) {
+          cell("Passengers", stock.pax, noMeal ? noMeal + " no meal" : "");
+          cell("To feed", stillToFeed, served ? served + " served" : "of " + toFeed);
+        }
+        if (anyMeals) {
+          const short = hasPax ? stillToFeed - mealsLeft : 0;
+          cell("Meals left", mealsLeft, short > 0 ? short + " short" : "", short > 0);
+        }
+        if (hasTrays) {
+          const traysLeft = stock.trays - served;
+          const short = hasPax ? stillToFeed - traysLeft : 0;
+          cell("Trays left", traysLeft, short > 0 ? short + " short" : "of " + stock.trays, short > 0);
+        }
+      }
+
       function showStockSummary() {
         const problems = mealsFor(currentService)
           .map(meal => ({ meal, st: stockFor(meal.id) }))
