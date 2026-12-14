@@ -563,7 +563,7 @@
         Route:
         <select id="route-picker"></select>
       </label>
-      <p class="hint">Enter the passengers in this car, the trays and the meals loaded. Passengers with the NOML (no meal) code are taken off "To feed".</p>
+      <p class="hint">Enter the passengers in this car and the trays loaded (= the meals). Counting each option is optional. Passengers with the NOML (no meal) code are taken off "To feed".</p>
       <div id="stock-rows"></div>
       <p class="hint" id="stock-summary"></p>
       <p>
@@ -2079,7 +2079,7 @@ Meat: ...</pre>
         const box = document.getElementById("stock-rows");
         box.innerHTML = "";
         // Passengers and trays first, then one row per meal
-        const people = [{ id: "pax", label: "Passengers", plain: true }, { id: "trays", label: "Trays", plain: true }];
+        const people = [{ id: "pax", label: "Passengers", plain: true }, { id: "trays", label: "Trays (meals)", plain: true }];
         [...people, ...mealsFor(currentService)].forEach(meal => {
           const row = document.createElement("div");
           row.className = "stock-row";
@@ -2115,7 +2115,7 @@ Meat: ...</pre>
           box.appendChild(row);
           if (meal.id === "trays") {
             const h = document.createElement("h3");
-            h.textContent = "Meals loaded";
+            h.textContent = "By option (optional)";
             box.appendChild(h);
           }
         });
@@ -2152,14 +2152,11 @@ Meat: ...</pre>
           cell("Passengers", stock.pax, noMeal ? noMeal + " no meal" : "");
           cell("To feed", stillToFeed, served ? served + " served" : "of " + toFeed);
         }
-        if (anyMeals) {
-          const short = hasPax ? stillToFeed - mealsLeft : 0;
-          cell("Meals left", mealsLeft, short > 0 ? short + " short" : "", short > 0);
-        }
-        if (hasTrays) {
-          const traysLeft = stock.trays - served;
-          const short = hasPax ? stillToFeed - traysLeft : 0;
-          cell("Trays left", traysLeft, short > 0 ? short + " short" : "of " + stock.trays, short > 0);
+        // Trays = the meal count. Without trays, fall back to the total of the options.
+        if (hasTrays || anyMeals) {
+          const left = hasTrays ? stock.trays - served : mealsLeft;
+          const short = hasPax ? stillToFeed - left : 0;
+          cell("Trays left", left, short > 0 ? short + " short" : short < 0 ? (-short) + " extra" : (hasTrays ? "of " + stock.trays : ""), short > 0);
         }
       }
 
