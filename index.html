@@ -295,6 +295,10 @@
       .boards-picker { width: 100%; }
       .boards-picker.active { background: #1d4f91; color: white !important; border-color: #1d4f91; font-weight: 700; }
       .route-label select { width: 100%; margin: 4px 0 12px; }
+      .share-qr { background: white; padding: 10px; border: 1px solid var(--rule); border-radius: 3px; }
+      .share-qr svg { width: 100%; height: auto; display: block; }
+      .paste-share { width: 100%; box-sizing: border-box; font: inherit; padding: 10px; border: 1px solid var(--rule); border-radius: 3px; }
+      .import-btn { background: var(--yellow); border-color: var(--yellow); font-size: 1.05rem; padding: 12px 24px; }
       /* Passengers / to feed / meals / trays bar */
       .count-bar { display: flex; max-width: 560px; margin: 0 auto 6px; background: var(--black); color: var(--white);
                    border-radius: 3px; overflow: hidden; }
@@ -563,8 +567,28 @@
       <div id="stock-rows"></div>
       <p class="hint" id="stock-summary"></p>
       <p>
+        <button id="open-share">Share this car</button>
         <button id="close-stock">Done</button>
       </p>
+    </div>
+
+    <!-- Share panel: copy this car to another phone with a QR code (works offline) -->
+    <div class="panel hidden" id="share-panel">
+      <h2>Share this car</h2>
+      <div id="share-out">
+        <p class="hint">On the other phone, open the camera and scan this code. The app opens and asks to import.</p>
+        <div id="share-qr" class="share-qr"></div>
+        <p class="hint" id="share-info"></p>
+        <p><button id="copy-share">Copy link</button> <span class="hint" id="copy-msg"></span></p>
+      </div>
+      <div id="share-in" class="hidden">
+        <p id="import-info"></p>
+        <p><button id="do-import" class="import-btn">Import</button></p>
+      </div>
+      <h3>Received a link?</h3>
+      <p class="hint">If the app is on your Home Screen, the camera opens Safari instead. Copy the link there and paste it here.</p>
+      <input id="paste-share" class="paste-share" placeholder="Paste a share link">
+      <p><button id="close-share">Done</button></p>
     </div>
 
     <!-- Menus panel: pick the current menu or upload new ones -->
@@ -616,6 +640,7 @@ Meat: ...</pre>
          "lib" folder so it works with no internet. -->
     <script src="lib/pdf.min.js"></script>
     <script src="lib/pdf.worker.min.js"></script>
+    <script src="lib/qrcode.js"></script>
 
     <!-- ================ JavaScript: what HAPPENS when you tap ================ -->
     <script>
@@ -2163,6 +2188,89 @@ Meat: ...</pre>
       });
       document.getElementById("close-stock").addEventListener("click", closeStock);
 
+      // ---------- Share a car with another phone (QR code or link) ----------
+      // Everything for this car (all services: seats + stock) is packed into the link itself,
+      // after the "#". That part never goes to the web server.
+      const toB64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      const fromB64 = str => Uint8Array.from(atob(str.replace(/-/g, "+").replace(/_/g, "/")), ch => ch.charCodeAt(0));
+      async function squeeze(bytes, way) {
+        const stream = new Blob([bytes]).stream().pipeThrough(way === "in" ? new CompressionStream("deflate-raw") : new DecompressionStream("deflate-raw"));
+        return new Uint8Array(await new Response(stream).arrayBuffer());
+      }
+      async function makeShareCode() {
+        const data = { v: 1, car: currentCar.id, route: currentRoute.id, s: {} };
+        SERVICES.forEach(({ id }) => {
+          const c = JSON.parse(localStorage.getItem("mealmap-" + currentCar.id + "-" + id) || "{}");
+          const st = JSON.parse(localStorage.getItem("mealmap-stock-" + currentCar.id + "-" + id) || "{}");
+          if (Object.keys(c).length || Object.keys(st).length) data.s[id] = { c, st };
+        });
+        const bytes = new TextEncoder().encode(JSON.stringify(data));
+        if (window.CompressionStream) return "z" + toB64(await squeeze(bytes, "in"));
+        return "j" + toB64(bytes);
+      }
+      async function readShareCode(code) {
+        let bytes = fromB64(code.slice(1));
+        if (code[0] === "z") bytes = await squeeze(bytes, "out");
+        return JSON.parse(new TextDecoder().decode(bytes));
+      }
+      const shareLink = code => location.origin + location.pathname + "#share=" + code;
+      const seatCount = data => Object.values(data.s).reduce((n, sv) => n + Object.keys(sv.c || {}).length, 0);
+
+      async function openShare() {
+        closeStock();
+        const code = await makeShareCode();
+        const link = shareLink(code);
+        const qr = qrcode(0, "L");
+        qr.addData(link);
+        qr.make();
+        document.getElementById("share-qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+        document.getElementById("share-info").textContent =
+          currentCar.name + " · all services · " + seatCount(await readShareCode(code)) + " seats filled";
+        document.getElementById("copy-share").onclick = async () => {
+          try { await navigator.clipboard.writeText(link); document.getElementById("copy-msg").textContent = "Copied."; }
+          catch (e) { prompt("Copy this link:", link); }
+        };
+        document.getElementById("share-out").classList.remove("hidden");
+        document.getElementById("share-in").classList.add("hidden");
+        document.getElementById("share-panel").classList.remove("hidden");
+      }
+      function closeShare() { document.getElementById("share-panel").classList.add("hidden"); }
+
+      // Someone opened a share link (or pasted one): show what's in it, import on tap
+      async function offerImport(code) {
+        let data;
+        try { data = await readShareCode(code); } catch (e) { showToast("This share link doesn't work."); return; }
+        const car = CARS.find(c => c.id === data.car);
+        if (!car) { showToast("This share link doesn't work."); return; }
+        closePanel(); closeMenus(); closeStock(); closeHeat();
+        document.getElementById("import-info").textContent =
+          "Import " + car.name + " (" + seatCount(data) + " seats filled, all services)? It replaces what this phone has for that car.";
+        document.getElementById("do-import").onclick = () => {
+          SERVICES.forEach(({ id }) => {
+            const sv = data.s[id] || { c: {}, st: {} };
+            localStorage.setItem("mealmap-" + car.id + "-" + id, JSON.stringify(sv.c || {}));
+            localStorage.setItem("mealmap-stock-" + car.id + "-" + id, JSON.stringify(sv.st || {}));
+          });
+          currentCar = car;
+          carPicker.value = car.id;
+          if (ROUTES.some(r => r.id === data.route)) { currentRoute = ROUTES.find(r => r.id === data.route); routePicker.value = currentRoute.id; }
+          saveSettings();
+          load();
+          drawCar();
+          closeShare();
+          showToast("Imported " + car.name + ".");
+        };
+        document.getElementById("share-out").classList.add("hidden");
+        document.getElementById("share-in").classList.remove("hidden");
+        document.getElementById("share-panel").classList.remove("hidden");
+      }
+      document.getElementById("open-share").addEventListener("click", openShare);
+      document.getElementById("close-share").addEventListener("click", closeShare);
+      document.getElementById("paste-share").addEventListener("input", e => {
+        const m = e.target.value.match(/#share=([A-Za-z0-9_-]+)/);
+        if (m) { e.target.value = ""; offerImport(m[1]); }
+      });
+
       // Start where you left off (car, service, service mode)
       const settings = JSON.parse(localStorage.getItem("mealmap-settings") || "{}");
       if (CARS.some(c => c.id === settings.car)) {
@@ -2184,6 +2292,13 @@ Meat: ...</pre>
       load();
       drawCar();
       showCurrentMenu();
+
+      // Opened from a share link: offer to import, then clean the address bar
+      const shared = location.hash.match(/^#share=([A-Za-z0-9_-]+)/);
+      if (shared) {
+        history.replaceState(null, "", location.pathname + location.search);
+        offerImport(shared[1]);
+      }
 
       // Offline mode: register the service worker (only works on a web address, not a file)
       if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
