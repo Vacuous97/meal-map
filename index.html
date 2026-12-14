@@ -309,6 +309,8 @@
       .count-value { font-family: var(--label); font-weight: 800; font-size: 1.5rem; line-height: 1; }
       .count-small { font-size: 0.62rem; color: rgba(255,255,255,0.7); min-height: 0.8em; }
       .count-cell.warn { background: var(--red); }
+      .count-cell.good { background: #2f7a3a; }
+      .count-cell.good .count-label, .count-cell.good .count-small { color: white; }
       .count-cell.warn .count-label, .count-cell.warn .count-small { color: white; }
       .stock-row .chip.count-name { background: var(--black); color: var(--yellow); font-family: var(--label);
                                     text-transform: uppercase; letter-spacing: 0.06em; }
@@ -2141,7 +2143,7 @@ Meat: ...</pre>
         const stillToFeed = hasPax ? Math.max(0, toFeed - served) : null;
         const cell = (label, value, small, warn) => {
           const c = document.createElement("div");
-          c.className = "count-cell" + (warn ? " warn" : "");
+          c.className = "count-cell" + (warn === true ? " warn" : warn ? " " + warn : "");
           c.innerHTML = "<div class='count-label'></div><div class='count-value'></div><div class='count-small'></div>";
           c.querySelector(".count-label").textContent = label;
           c.querySelector(".count-value").textContent = value;
@@ -2156,7 +2158,8 @@ Meat: ...</pre>
         if (hasTrays || anyMeals) {
           const left = hasTrays ? stock.trays - served : mealsLeft;
           const short = hasPax ? stillToFeed - left : 0;
-          cell("Trays left", left, short > 0 ? short + " short" : short < 0 ? (-short) + " extra" : (hasTrays ? "of " + stock.trays : ""), short > 0);
+          cell("Trays left", left, short > 0 ? short + " short" : short < 0 ? (-short) + " extra" : (hasTrays ? "of " + stock.trays : ""),
+               short > 0 ? true : (hasPax && short < 0 ? "good" : false));
         }
       }
 
