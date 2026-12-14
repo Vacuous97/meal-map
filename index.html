@@ -158,14 +158,19 @@
       }
 
       /* 4-seater groups, tables and walls */
-      .seat.four { box-shadow: 0 0 0 3px var(--white), 0 0 0 4px var(--rule); }
+      /* 4-seaters: tinted seats with a mustard ring, around a black table */
+      .seat.four { box-shadow: 0 0 0 2px var(--white), 0 0 0 4px #d6a21a; }
+      .seat.four:not(.pasta, .fish, .chicken, .meat, .hot, .continental, .cheese, .coldfish, .coldmeat, .veggie) {
+        background: #fff1c2;
+      }
       .divider { margin: 2px 0 9px; }
-      .strip { display: inline-block; height: 14px; border-radius: 2px; }
+      .strip { display: inline-block; height: 18px; border-radius: 3px; }
       .strip.table {
-        background: var(--yellow); color: var(--black);
-        font-family: var(--label); font-size: 0.62rem; font-weight: 800;
-        text-transform: uppercase; letter-spacing: 0.2em;
-        text-align: center; line-height: 14px;
+        background: var(--black); color: var(--yellow);
+        box-shadow: 0 0 0 2px #d6a21a;
+        font-family: var(--label); font-size: 0.7rem; font-weight: 800;
+        text-transform: uppercase; letter-spacing: 0.25em;
+        text-align: center; line-height: 18px;
       }
       .strip.facing {
         border: 1.5px dashed var(--rule); box-sizing: border-box;
@@ -416,10 +421,11 @@
         .row { gap: 4px; margin-bottom: 4px; }
         .row-number { flex-basis: 16px; font-size: 0.65rem; }
         .seat { border-radius: 3px; border-width: 1.5px; }
-        .seat.four { box-shadow: 0 0 0 2px var(--white), 0 0 0 3px var(--rule); }
+        .seat.four { box-shadow: 0 0 0 1.5px var(--white), 0 0 0 3px #d6a21a; }
         .divider { margin: 0 0 4px; }
         .strip { height: 9px; }
-        .strip.table, .strip.facing { font-size: 0.48rem; line-height: 9px; }
+        .strip.table { height: 12px; font-size: 0.55rem; line-height: 12px; box-shadow: 0 0 0 1.5px #d6a21a; }
+        .strip.facing { font-size: 0.48rem; line-height: 9px; }
         .strip.facing { line-height: 6px; }
         .galley { padding: 5px; margin: 6px -6px 0; font-size: 0.8rem; }
         .badge { font-size: 0.52rem; padding: 0 3px; top: -6px; right: -4px; }
