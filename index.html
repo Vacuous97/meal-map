@@ -262,6 +262,16 @@
       .boards-picker { width: 100%; }
       .boards-picker.active { background: #1d4f91; color: white !important; border-color: #1d4f91; font-weight: 700; }
       .route-label select { width: 100%; margin: 4px 0 12px; }
+      /* Quick assign row */
+      .quick { display: flex; gap: 5px; align-items: center; max-width: 560px; margin: 0 auto 8px;
+               overflow-x: auto; scrollbar-width: none; }
+      .quick::-webkit-scrollbar { display: none; }
+      .quick-label { font-family: var(--label); font-weight: 800; text-transform: uppercase;
+                     letter-spacing: 0.08em; font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+      .quick-btn { padding: 6px 9px; font-size: 0.8rem; white-space: nowrap; border-color: var(--rule); }
+      .quick-btn.active { outline: 3px solid var(--black); outline-offset: 1px; }
+      .quick-btn.q-erase.active { background: var(--black); color: var(--white); }
+      .car.quick-on { border-style: dashed; }
       /* Priority: passenger gets off early */
       .prio-tag {
         position: absolute; top: -8px; left: -5px;
@@ -393,6 +403,9 @@
         .badge { font-size: 0.52rem; padding: 0 3px; top: -6px; right: -4px; }
         .timing-tag, .board-tag { font-size: 0.5rem; bottom: -5px; }
         .prio-tag { font-size: 0.52rem; padding: 0 3px; top: -6px; left: -4px; }
+        .quick { margin-bottom: 5px; gap: 4px; }
+        .quick-btn { padding: 4px 7px; font-size: 0.72rem; }
+        .quick-label { font-size: 0.62rem; }
       }
       .hidden { display: none; }
     </style>
@@ -428,6 +441,7 @@
     </div>
     <div class="stock-tiles" id="stock-tiles"></div>
     <div class="legend" id="legend"></div>
+    <div class="quick" id="quick"></div>
 
     <div class="car" id="car"></div>
     </main>
@@ -1039,6 +1053,7 @@ Meat: ...</pre>
 
       // Legend: each meal colour with how many seats chose it
       function drawLegend() {
+        drawQuick();
         const legend = document.getElementById("legend");
         legend.innerHTML = "";
         const all = Object.values(choices);
@@ -1816,7 +1831,41 @@ Meat: ...</pre>
       // ---------- SERVICE MODE ----------
 
       // What a tap on a seat does
+      // Quick assign: pick a meal once, then each tapped seat gets it (no panel)
+      let quickMeal = null;   // a meal id, "erase", or null (off)
+      function drawQuick() {
+        const box = document.getElementById("quick");
+        box.innerHTML = "";
+        const meals = mealsFor(currentService);
+        if (quickMeal && quickMeal !== "erase" && !meals.some(m => m.id === quickMeal)) quickMeal = null;
+        if (serveMode) { quickMeal = null; box.classList.add("hidden"); return; }
+        box.classList.remove("hidden");
+        const label = document.createElement("span");
+        label.className = "quick-label";
+        label.textContent = quickMeal ? "Tap seats:" : "Quick assign:";
+        box.appendChild(label);
+        [...meals, { id: "erase", label: "Erase" }].forEach(meal => {
+          const b = document.createElement("button");
+          b.textContent = meal.label;
+          b.className = "quick-btn q-" + meal.id + (quickMeal === meal.id ? " active " + meal.id : "");
+          b.addEventListener("click", () => {
+            quickMeal = quickMeal === meal.id ? null : meal.id;   // tap again to stop
+            drawQuick();
+          });
+          box.appendChild(b);
+        });
+        document.getElementById("car").classList.toggle("quick-on", !!quickMeal);
+      }
+
       function tapSeat(seat) {
+        if (quickMeal && !serveMode) {
+          const current = (choices[seat] || {}).meal;
+          openSeat = seat;
+          // Same meal again (or Erase) removes it; otherwise the seat gets the picked meal
+          setChoice("meal", quickMeal === "erase" || current === quickMeal ? "" : quickMeal);
+          openSeat = null;
+          return;
+        }
         const choice = choices[seat];
         if (serveMode && choice && choice.meal && !choice.served && !waitingToBoard(choice)) {
           // Preselected and not served yet: one tap = served
