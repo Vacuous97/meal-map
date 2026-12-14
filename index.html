@@ -295,8 +295,12 @@
       .boards-picker { width: 100%; }
       .boards-picker.active { background: #1d4f91; color: white !important; border-color: #1d4f91; font-weight: 700; }
       .route-label select { width: 100%; margin: 4px 0 12px; }
-      .plan-save { display: flex; gap: 6px; margin-bottom: 8px; }
-      .plan-save input { flex: 1; }
+      .plan-save { display: flex; gap: 6px; margin-bottom: 8px; align-items: flex-end; }
+      .plan-field { display: flex; flex-direction: column; gap: 2px; }
+      .plan-field:first-child { flex: 0 0 80px; }
+      .plan-field:nth-child(2) { flex: 1; min-width: 0; }
+      .plan-field input { margin-top: 0 !important; padding: 9px 8px; }
+      .plan-save button { padding: 10px 12px; }
       .plan-row { display: flex; gap: 6px; align-items: center; background: var(--white);
                   border: 1px solid var(--rule); border-radius: 3px; padding: 6px 6px 6px 10px; margin-bottom: 6px; }
       .plan-info { flex: 1; min-width: 0; }
@@ -578,9 +582,14 @@
       <div id="stock-rows"></div>
       <p class="hint" id="stock-summary"></p>
       <h3>Saved plans</h3>
-      <p class="hint">Save this car (seats, stock and counts, all services) under a name. Open it again later, or keep several.</p>
+      <p class="hint">Save this car (seats, stock and counts, all services) for a train and a date. Open it again later, or keep several.</p>
       <div class="plan-save">
-        <input id="plan-name" class="paste-share" placeholder="Name, for example Train 64 Monday">
+        <label class="plan-field">Train no.
+          <input id="plan-train" class="paste-share" inputmode="numeric" placeholder="64">
+        </label>
+        <label class="plan-field">Date
+          <input id="plan-date" class="paste-share" type="date">
+        </label>
         <button id="save-plan">Save</button>
       </div>
       <div id="plan-list"></div>
@@ -2301,7 +2310,7 @@ Meat: ...</pre>
         const box = document.getElementById("plan-list");
         box.innerHTML = "";
         if (!plans.length) { box.innerHTML = "<p class='hint'>No saved plans yet.</p>"; return; }
-        plans.slice().sort((a, b) => b.time - a.time).forEach(plan => {
+        plans.slice().sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.time - a.time).forEach(plan => {
           const row = document.createElement("div");
           row.className = "plan-row";
           const info = document.createElement("div");
@@ -2310,7 +2319,7 @@ Meat: ...</pre>
           const when = new Date(plan.time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
           info.innerHTML = "<b></b><span></span>";
           info.querySelector("b").textContent = plan.name;
-          info.querySelector("span").textContent = (car ? car.name : "?") + " · " + seatCount(plan.data) + " seats · " + when;
+          info.querySelector("span").textContent = (car ? car.name : "?") + " · " + seatCount(plan.data) + " seats · saved " + when;
           const open = document.createElement("button");
           open.textContent = "Open";
           let armed = false;
@@ -2338,14 +2347,23 @@ Meat: ...</pre>
           box.appendChild(row);
         });
       }
+      // Today's date as YYYY-MM-DD (the format of the date picker), in local time
+      const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+      const niceDate = ymd => new Date(ymd + "T12:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+      document.getElementById("plan-date").value = today();
       document.getElementById("save-plan").addEventListener("click", () => {
-        const input = document.getElementById("plan-name");
-        const name = input.value.trim() || (currentCar.name + " · " + currentRoute.name);
-        const same = plans.find(p => p.name === name);
-        const plan = { id: same ? same.id : "p" + Date.now() + Math.random().toString(36).slice(2, 6), name, time: Date.now(), data: carSnapshot() };
-        plans = plans.filter(p => p.id !== plan.id).concat(plan);   // same name = update it
+        const trainInput = document.getElementById("plan-train");
+        const train = trainInput.value.trim();
+        if (!train) { trainInput.focus(); showToast("Enter the train number first."); return; }
+        const date = document.getElementById("plan-date").value || today();
+        const name = "Train " + train + " · " + niceDate(date);
+        // Same train, date and car = update that plan
+        const same = plans.find(p => p.train === train && p.date === date && p.data.car === currentCar.id);
+        const plan = { id: same ? same.id : "p" + Date.now() + Math.random().toString(36).slice(2, 6),
+                       name, train, date, time: Date.now(), data: carSnapshot() };
+        plans = plans.filter(p => p.id !== plan.id).concat(plan);
         savePlans();
-        input.value = "";
+        trainInput.value = "";
         drawPlans();
         showToast((same ? "Updated plan: " : "Saved plan: ") + name);
       });
