@@ -234,7 +234,29 @@
         font-family: var(--label); font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.9rem;
       }
       #close-panel, #close-menus, #close-stock, #close-heat { background: var(--black); color: var(--white); border-color: var(--black); }
-      #menu-details .chip { display: block; }
+      /* Menus panel: one card per dish */
+      :root { --c-pasta: #2457c5; --c-fish: #c8322f; --c-chicken: #e3b21b; --c-meat: #a9adb3;
+              --c-hot: #d9661a; --c-continental: #2f7a3a; --c-cheese: #d9a441; --c-coldfish: #1f7f86;
+              --c-coldmeat: #8a3b2e; --c-veggie: #4f7f3a; }
+      .menu-service { margin: 0 0 16px; }
+      .btn-dish { font-weight: 700; font-size: 1rem; }
+      .btn-more { display: block; font-size: 0.85rem; opacity: 0.9; margin-top: 1px; }
+      .menu-service h4 {
+        font-family: var(--label); font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;
+        font-size: 1.05rem; margin: 0 0 6px; display: flex; align-items: center; gap: 8px;
+      }
+      .now-tag { background: var(--yellow); color: var(--black); font-size: 0.7rem; padding: 1px 6px; border-radius: 2px; }
+      .dish-card {
+        background: var(--white); border: 1px solid var(--rule); border-left: 6px solid var(--sw);
+        border-radius: 3px; padding: 8px 10px; margin-bottom: 6px;
+      }
+      .dish-cat {
+        font-family: var(--label); font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;
+        font-size: 0.72rem; color: var(--muted);
+      }
+      .dish-name { font-size: 1.05rem; font-weight: 700; line-height: 1.25; }
+      .dish-more { font-size: 0.9rem; color: #4a453a; line-height: 1.35; margin-top: 2px; }
+      .menu-service:not(.now) .dish-card { opacity: 0.85; }
 
       /* Before / after Kingston */
       .timing button { margin: 4px 4px 0 0; }
@@ -1223,7 +1245,17 @@ Meat: ...</pre>
           btn.appendChild(title);
           btn.appendChild(document.createElement("br"));
           // If the menu has no dish for this choice, say so instead of showing nothing
-          btn.appendChild(document.createTextNode(dishFor(meal.id) || "(not in this menu: upload it again)"));
+          const [dishName, dishMore] = splitDish(dishFor(meal.id));
+          const nameEl = document.createElement("span");
+          nameEl.className = "btn-dish";
+          nameEl.textContent = dishName || "(not in this menu: upload it again)";
+          btn.appendChild(nameEl);
+          if (dishMore) {
+            const moreEl = document.createElement("span");
+            moreEl.className = "btn-more";
+            moreEl.textContent = dishMore;
+            btn.appendChild(moreEl);
+          }
 
           // With stock entered: show how many are still free, and block it at 0 in service mode
           const st = stockFor(meal.id);
@@ -1309,16 +1341,39 @@ Meat: ...</pre>
         const details = document.getElementById("menu-details");
         details.innerHTML = "";
         SERVICES.forEach(({ id: service, label }) => {
+          const section = document.createElement("section");
+          section.className = "menu-service" + (service === currentService ? " now" : "");
           const h = document.createElement("h4");
           h.textContent = label;
-          details.appendChild(h);
+          if (service === currentService) {
+            const tag = document.createElement("span");
+            tag.className = "now-tag";
+            tag.textContent = "Now";
+            h.appendChild(tag);
+          }
+          section.appendChild(h);
           mealsFor(service).forEach(meal => {
-            const line = document.createElement("div");
-            line.className = "chip " + meal.id;
-            line.style.marginBottom = "4px";
-            line.textContent = meal.label + ": " + ((currentMenu()[service] || {})[meal.id] || "—");
-            details.appendChild(line);
+            const dish = (currentMenu()[service] || {})[meal.id] || "";
+            const card = document.createElement("div");
+            card.className = "dish-card";
+            card.style.setProperty("--sw", getComputedStyle(document.documentElement).getPropertyValue("--c-" + meal.id) || "#16140f");
+            const cat = document.createElement("div");
+            cat.className = "dish-cat";
+            cat.textContent = meal.label;
+            const [name, rest] = splitDish(dish);
+            const title = document.createElement("div");
+            title.className = "dish-name";
+            title.textContent = name || "Not in this menu";
+            card.append(cat, title);
+            if (rest) {
+              const more = document.createElement("div");
+              more.className = "dish-more";
+              more.textContent = rest;
+              card.appendChild(more);
+            }
+            section.appendChild(card);
           });
+          details.appendChild(section);
         });
       }
 
@@ -1396,6 +1451,16 @@ Meat: ...</pre>
 
       // Read a menu with sections ("LUNCH", "DINNER") and dishes separated
       // by an "or" line, without category names. We guess each category.
+      // Split a long dish into a short name and the rest, to make it easier to read:
+      // "Chicken yakitori with jasmine rice" -> ["Chicken yakitori", "with jasmine rice"]
+      function splitDish(dish) {
+        dish = (dish || "").trim();
+        const dash = dish.split(/\s+[–—]\s+/);
+        if (dash.length > 1) return [dash[0], dash.slice(1).join(" – ")];
+        const m = dish.match(/^(.{6,60}?)(,?\s+(?:with|served|topped|in a|on a|and a)\b.*)$/i);
+        if (m) return [m[1].replace(/,$/, ""), m[2].replace(/^,\s*/, "").trim()];
+        return [dish, ""];
+      }
       function guessColdPlate(dish) {
         const words = [
           ["coldfish", ["salmon", "saumon", "fish", "poisson", "trout", "truite", "tuna", "thon", "shrimp", "crevette"]],
